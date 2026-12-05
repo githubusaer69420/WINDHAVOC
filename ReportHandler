@@ -54,6 +54,7 @@ local mainBody = waitForDescendant(tabletFrame, 'MainBody');
 local shutoffFrame = waitForDescendant(tabletFrame, 'ShutoffFrame');
 local newsTitleLabel = waitForDescendant(mainBody, 'Title');
 local newsDescriptionLabel = waitForDescendant(mainBody, 'Description');
+local newsSubtitleLabel = waitForDescendant(tabletFrame, 'Subtitle');
 
 local partsLabel = partsFrame:WaitForChild('NewLabel');
 local timeLabel = timeFrame:WaitForChild('NewLabel');
@@ -266,7 +267,7 @@ local defaultProfile = {
 	Landmarks = 'its homes and its shops',
 };
 
-local outletName = 'WINDHAVOC Daily';
+local outletName = 'Robloxia News';
 
 local reporterNames = {
 	'Maria Delgado',
@@ -592,14 +593,16 @@ local function generateNews(mapName, strongest, destroyedCounts, totals)
 	};
 
 	local title = fillTemplate(pickFrom(titleFormats), values);
-	local subhead = fillTemplate(pickFrom(subheadFormats), values);
+	local byline = pickFrom(reporterNames);
+
+	local quoteFormats = random:NextInteger(1, 2) == 1 and residentQuoteFormats or officialQuoteFormats;
+
 	local byline = pickFrom(reporterNames);
 	local dateline = string.upper(profile.Name);
+	local subtitle = 'By ' .. byline .. ' | ' .. outletName .. ' Staff Reporter';
 
 	local paragraphs = {
-		'<i>' .. subhead .. '</i>',
-		'<b>By ' .. byline .. '</b> | ' .. outletName .. ' Staff Reporter',
-		'<b>' .. dateline .. '</b> - ' .. fillTemplate(pickFrom(ledeFormats), values),
+		dateline .. ' - ' .. fillTemplate(pickFrom(ledeFormats), values),
 		fillTemplate(pickFrom(damageFormats), values),
 		fillTemplate(pickFrom(residentQuoteFormats), values),
 		fillTemplate(pickFrom(officialQuoteFormats), values),
@@ -612,7 +615,7 @@ local function generateNews(mapName, strongest, destroyedCounts, totals)
 	description = string.gsub(description, '%s+%.', '.');
 	description = string.gsub(description, '  +', ' ');
 
-	return title, description;
+	return title, description, subtitle;
 end;
 
 local function tween(object, duration, easingStyle, easingDirection, goal)
@@ -830,12 +833,13 @@ local function populateReport()
 	end;
 
 	if not newsCache then
-		local success, title, description = pcall(generateNews, mapName, strongest, destroyedCounts, totals);
+		local success, title, description, subtitle = pcall(generateNews, mapName, strongest, destroyedCounts, totals);
 
 		if success then
 			newsCache = {
 				Title = title,
 				Description = description,
+				Subtitle = subtitle,
 			};
 		else
 			warn('Report Handler: could not generate news: ' .. tostring(title));
@@ -843,11 +847,13 @@ local function populateReport()
 			newsCache = {
 				Title = 'Typhoon Strikes!',
 				Description = 'A powerful storm swept through the area this week, leaving damage in its wake.',
+				Subtitle = outletName .. ' Staff Reporter',
 			};
 		end;
 	end;
 
 	newsTitleLabel.Text = newsCache.Title;
+	newsSubtitleLabel.Text = newsCache.Subtitle;
 	newsDescriptionLabel.Text = newsCache.Description;
 end;
 
