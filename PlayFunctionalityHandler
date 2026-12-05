@@ -1,0 +1,886 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local tweenService = game:GetService('TweenService');
+
+local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
+local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
+
+local player = players.LocalPlayer;
+
+local random = Random.new();
+
+local playGui = script.Parent;
+local playFrame = playGui:WaitForChild('PlayFrame');
+
+local mapDestroyedFrame = playFrame:WaitForChild('MapDestroyed');
+local percentageBar = mapDestroyedFrame:WaitForChild('PercentageBar');
+local infill = percentageBar:WaitForChild('Infill');
+local percentageText = mapDestroyedFrame:WaitForChild('PercentageText');
+
+local destructionPointsFrame = playFrame:WaitForChild('DestructionPoints');
+local pointsLabel = destructionPointsFrame:WaitForChild('Points');
+
+local spawnFrame = playFrame:WaitForChild('Spawn');
+local categoryLabel = spawnFrame:WaitForChild('Category');
+local windspeedLabel = spawnFrame:WaitForChild('Windspeed');
+local spawnButton = spawnFrame:WaitForChild('Spawn');
+
+local spawnLabel = spawnButton:FindFirstChildOfClass('TextLabel');
+
+local stormInfoFrame = playFrame:WaitForChild('StormInfo');
+local stormCategoryLabel = stormInfoFrame:WaitForChild('category');
+local stormMphLabel = stormInfoFrame:WaitForChild('mph');
+local stormKmhLabel = stormInfoFrame:WaitForChild('kmh');
+local stormStatusLabel = stormInfoFrame:WaitForChild('status');
+
+if not spawnLabel and spawnButton:IsA('TextButton') then
+	spawnLabel = spawnButton;
+end;
+
+local configuration = {
+	percentagePollRate = 0.25,
+	infillTweenTime = 0.3,
+	pointsAttributeName = 'DestructionPoints',
+	defaultCategory = 'CAT2',
+	ownedPrefix = 'Owned_',
+	categoryPacks = {
+		CAT3 = 'Category3Hurricane',
+		CAT4 = 'Category4Hurricane',
+		CAT5 = 'Category5Hurricane',
+	},
+	selectedBackgroundColor = Color3.fromRGB(62, 162, 255),
+	selectedTextColor = Color3.fromRGB(0, 0, 0),
+	selectedStrokeColor = Color3.fromRGB(62, 162, 255),
+	selectedBackgroundTransparency = 0,
+	selectedScale = 1.06,
+	popInDuration = 0.35,
+	popOutDuration = 0.2,
+	wobbleAngle = 0,
+	wobbleInDuration = 0.08,
+	wobbleSettleDuration = 0.4,
+	typeDelay = 0.03,
+	spawnMenuSlideOutDuration = 0.6,
+	spawnMenuSlideInDuration = 0.6,
+	spawnMenuSlideOutEasingStyle = Enum.EasingStyle.Quad,
+	spawnMenuSlideOutEasingDirection = Enum.EasingDirection.In,
+	spawnMenuSlideInEasingStyle = Enum.EasingStyle.Quad,
+	spawnMenuSlideInEasingDirection = Enum.EasingDirection.Out,
+	spawnHoverScale = 1.03,
+	spawnPressScale = 0.95,
+	spawnHoverDuration = 0.2,
+	spawnPressDuration = 0.08,
+	spawnFlashColor = Color3.fromRGB(80, 220, 100),
+	spawnRestColor = Color3.fromRGB(255, 255, 255),
+	spawnFlashInDuration = 0.15,
+	spawnFlashHoldDuration = 0.8,
+	spawnFlashOutDuration = 0.35,
+	spawnedText = 'Typhoon Spawned',
+	spawnDefaultCooldown = 120,
+	spawnCooldowns = {
+		TD = 90,
+		TS = 105,
+		CAT1 = 120,
+		CAT2 = 150,
+		CAT3 = 180,
+		CAT4 = 210,
+		CAT5 = 240,
+	},
+	spawnCooldownPrefix = 'Cooldown ',
+	spawnActiveText = 'Typhoon Active',
+	spawnCooldownTickRate = 0.25,
+	stormInfoPollRate = 0.1,
+	stormInfoInDuration = 0.6,
+	stormInfoOutDuration = 0.5,
+	stormInfoColorDuration = 0.4,
+	stormInfoHiddenOffset = UDim2.fromScale(0, 1),
+	stormInfoIdlePhase = 'Idle',
+	stormInfoDefaultColor = Color3.fromRGB(255, 255, 255),
+};
+
+local categoryOrder = {'TD', 'TS', 'CAT1', 'CAT2', 'CAT3', 'CAT4', 'CAT5'};
+
+local categoryRank = {};
+
+for index, name in categoryOrder do
+	categoryRank[name] = index;
+end;
+
+local categoryData = {
+	TD = {
+		Title = 'TROPICAL DEPRESSION',
+		Speed = 'UP TO 62 KM/H',
+	},
+	TS = {
+		Title = 'TROPICAL STORM',
+		Speed = '63 - 118 KM/H',
+	},
+	CAT1 = {
+		Title = 'CATEGORY 1',
+		Speed = '119 - 153 KM/H',
+	},
+	CAT2 = {
+		Title = 'CATEGORY 2',
+		Speed = '154 - 177 KM/H',
+	},
+	CAT3 = {
+		Title = 'CATEGORY 3',
+		Speed = '178 - 208 KM/H',
+	},
+	CAT4 = {
+		Title = 'CATEGORY 4',
+		Speed = '209 - 251 KM/H',
+	},
+	CAT5 = {
+		Title = 'CATEGORY 5',
+		Speed = '252+ KM/H',
+	},
+};
+
+local stormCategories = {
+	{ Key = 'DIST', MinKph = 0, Title = 'TROPICAL DISTURBANCE', Color = Color3.fromRGB(190, 190, 190) },
+	{ Key = 'TD', MinKph = 30, Title = categoryData.TD.Title, Color = Color3.fromRGB(94, 186, 255) },
+	{ Key = 'TS', MinKph = 63, Title = categoryData.TS.Title, Color = Color3.fromRGB(80, 230, 170) },
+	{ Key = 'CAT1', MinKph = 119, Title = categoryData.CAT1.Title, Color = Color3.fromRGB(255, 235, 100) },
+	{ Key = 'CAT2', MinKph = 154, Title = categoryData.CAT2.Title, Color = Color3.fromRGB(255, 190, 70) },
+	{ Key = 'CAT3', MinKph = 178, Title = categoryData.CAT3.Title, Color = Color3.fromRGB(255, 140, 50) },
+	{ Key = 'CAT4', MinKph = 209, Title = categoryData.CAT4.Title, Color = Color3.fromRGB(255, 80, 60) },
+	{ Key = 'CAT5', MinKph = 252, Title = categoryData.CAT5.Title, Color = Color3.fromRGB(255, 60, 200) },
+};
+
+local statusColors = {
+	['Tropical Disturbance Developing'] = Color3.fromRGB(190, 190, 190),
+	['Typhoon Formation'] = Color3.fromRGB(120, 190, 255),
+	['Outer Rainbands Arriving'] = Color3.fromRGB(80, 170, 255),
+	['Typhoon Intensification'] = Color3.fromRGB(255, 220, 90),
+	['Approaching Peak'] = Color3.fromRGB(255, 150, 50),
+	['Typhoon Peak'] = Color3.fromRGB(255, 70, 70),
+	['Typhoon Weakening'] = Color3.fromRGB(255, 170, 90),
+	['Winds Subsiding'] = Color3.fromRGB(160, 210, 255),
+	['Typhoon Dissipation'] = Color3.fromRGB(170, 170, 180),
+};
+
+local buttonStates = {};
+local typeRuns = {};
+local selectedButtonName = nil;
+local lastPercentage = -1;
+local infillTween = nil;
+
+local spawnScale = spawnButton:FindFirstChildOfClass('UIScale');
+local spawnScaleTween = nil;
+local spawnColorTween = nil;
+local spawnFlashRun = 0;
+local spawnHovering = false;
+local spawnFlashing = false;
+local spawnLocked = false;
+local spawnLockedUntil = 0;
+local spawnDefaultText = spawnLabel and spawnLabel.Text or '';
+
+if not spawnScale then
+	spawnScale = Instance.new('UIScale');
+	spawnScale.Scale = 1;
+	spawnScale.Parent = spawnButton;
+end;
+
+local function formatNumber(number)
+	local text = tostring(math.floor(number));
+	local formatted = text:reverse():gsub('(%d%d%d)', '%1,'):reverse();
+
+	if formatted:sub(1, 1) == ',' then
+		formatted = formatted:sub(2);
+	end;
+
+	return formatted;
+end;
+
+local function typeText(label, text)
+	typeRuns[label] = (typeRuns[label] or 0) + 1;
+
+	local run = typeRuns[label];
+	local length = utf8.len(text) or #text;
+
+	label.Text = text;
+	label.MaxVisibleGraphemes = 0;
+
+	for i = 1, length do
+		if typeRuns[label] ~= run then return end;
+
+		label.MaxVisibleGraphemes = i;
+
+		task.wait(configuration.typeDelay);
+	end;
+
+	if typeRuns[label] == run then
+		label.MaxVisibleGraphemes = -1;
+	end;
+end;
+
+local stormInfoShownPosition = stormInfoFrame.Position;
+local stormInfoHiddenPosition = stormInfoShownPosition + configuration.stormInfoHiddenOffset;
+local stormInfoShown = false;
+local stormInfoTween = nil;
+local stormInfoRun = 0;
+local stormLabelColorTweens = {};
+local currentStormCategory = nil;
+local currentStormStatus = nil;
+
+stormInfoFrame.Position = stormInfoHiddenPosition;
+stormInfoFrame.Visible = false;
+
+local spawnMenuShownPosition = spawnFrame.Position;
+local spawnMenuHiddenPosition = UDim2.new(
+	spawnMenuShownPosition.X.Scale - 1,
+	spawnMenuShownPosition.X.Offset,
+	spawnMenuShownPosition.Y.Scale,
+	spawnMenuShownPosition.Y.Offset
+);
+local spawnMenuShown = true;
+local spawnMenuTween = nil;
+
+local function setSpawnMenuShown(shown)
+	if spawnMenuShown == shown then return end;
+
+	spawnMenuShown = shown;
+
+	if spawnMenuTween then
+		spawnMenuTween:Cancel();
+	end;
+
+	local duration = shown and configuration.spawnMenuSlideInDuration or configuration.spawnMenuSlideOutDuration;
+	local easingStyle = shown and configuration.spawnMenuSlideInEasingStyle or configuration.spawnMenuSlideOutEasingStyle;
+	local easingDirection = shown and configuration.spawnMenuSlideInEasingDirection or configuration.spawnMenuSlideOutEasingDirection;
+
+	spawnMenuTween = tweenService:Create(
+		spawnFrame,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{
+			Position = shown and spawnMenuShownPosition or spawnMenuHiddenPosition,
+		}
+	);
+
+	spawnMenuTween:Play();
+end;
+
+local function tweenStormLabelColor(label, color)
+	if stormLabelColorTweens[label] then
+		stormLabelColorTweens[label]:Cancel();
+	end;
+
+	local tween = tweenService:Create(
+		label,
+		TweenInfo.new(configuration.stormInfoColorDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			TextColor3 = color,
+		}
+	);
+
+	stormLabelColorTweens[label] = tween;
+
+	tween:Play();
+end;
+
+local function getStormCategory(kph)
+	local result = stormCategories[1];
+
+	for _, entry in stormCategories do
+		if kph >= entry.MinKph then
+			result = entry;
+		else
+			break;
+		end;
+	end;
+
+	return result;
+end;
+
+local function updateStormInfo()
+	local kph, mph = TyphoonSimulation.GetWindspeed();
+
+	stormMphLabel.Text = formatNumber(math.floor(mph + 0.5)) .. ' mph';
+	stormKmhLabel.Text = formatNumber(math.floor(kph + 0.5)) .. ' km/h';
+
+	local category = getStormCategory(kph);
+
+	if category.Key ~= currentStormCategory then
+		currentStormCategory = category.Key;
+
+		task.spawn(typeText, stormCategoryLabel, category.Title);
+		tweenStormLabelColor(stormCategoryLabel, category.Color);
+	end;
+
+	local phase = TyphoonSimulation.GetPhase();
+
+	if phase ~= currentStormStatus then
+		currentStormStatus = phase;
+
+		task.spawn(typeText, stormStatusLabel, phase);
+		tweenStormLabelColor(stormStatusLabel, statusColors[phase] or configuration.stormInfoDefaultColor);
+	end;
+end;
+
+local function showStormInfo()
+	if stormInfoShown then return end;
+
+	stormInfoShown = true;
+	stormInfoRun += 1;
+
+	currentStormCategory = nil;
+	currentStormStatus = nil;
+
+	if stormInfoTween then
+		stormInfoTween:Cancel();
+	end;
+
+	stormInfoFrame.Visible = true;
+
+	stormInfoTween = tweenService:Create(
+		stormInfoFrame,
+		TweenInfo.new(configuration.stormInfoInDuration, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{
+			Position = stormInfoShownPosition,
+		}
+	);
+
+	stormInfoTween:Play();
+end;
+
+local function hideStormInfo()
+	if not stormInfoShown then return end;
+
+	stormInfoShown = false;
+	stormInfoRun += 1;
+
+	local run = stormInfoRun;
+
+	if stormInfoTween then
+		stormInfoTween:Cancel();
+	end;
+
+	local tween = tweenService:Create(
+		stormInfoFrame,
+		TweenInfo.new(configuration.stormInfoOutDuration, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+		{
+			Position = stormInfoHiddenPosition,
+		}
+	);
+
+	stormInfoTween = tween;
+
+	tween.Completed:Connect(function(playbackState)
+		if playbackState == Enum.PlaybackState.Completed and run == stormInfoRun then
+			stormInfoFrame.Visible = false;
+		end;
+	end);
+
+	tween:Play();
+end;
+
+local function getDestroyedPercentage()
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	if not currentMap then return 0 end;
+
+	local total = 0;
+	local destroyed = 0;
+
+	for _, container in currentMap:GetChildren() do
+		for _, structure in container:GetChildren() do
+			if structure:IsA('Model') then
+				local structureTable = DestructionService.GetStructureTable(structure.Name);
+
+				if structureTable then
+					for category, records in structureTable do
+						if category ~= 'Foundation' then
+							for _, record in records do
+								total += 1;
+
+								if record.AlreadyDestroyed then
+									destroyed += 1;
+								end;
+							end;
+						end;
+					end;
+				end;
+			end;
+		end;
+	end;
+
+	if total == 0 then return 0, 0 end;
+
+	return destroyed / total, destroyed;
+end;
+
+local function updateMapDestroyed()
+	local fraction = getDestroyedPercentage();
+
+	player:SetAttribute('MapFullyDestroyed', fraction >= 1);
+
+	if fraction == lastPercentage then return end;
+
+	lastPercentage = fraction;
+
+	local displayPercentage = math.floor(fraction * 100);
+
+	if fraction >= 1 then
+		displayPercentage = 100;
+	end;
+
+	percentageText.Text = 'YOU HAVE DESTROYED ' .. displayPercentage .. '% OF THE MAP';
+
+	if infillTween then
+		infillTween:Cancel();
+	end;
+
+	infillTween = tweenService:Create(
+		infill,
+		TweenInfo.new(configuration.infillTweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Size = UDim2.new(fraction, 0, 1, 0),
+		}
+	);
+
+	infillTween:Play();
+end;
+
+local function updatePoints()
+	local points = player:GetAttribute(configuration.pointsAttributeName) or 0;
+
+	pointsLabel.Text = formatNumber(points);
+end;
+
+local function applySelectedStyle(buttonName)
+	local state = buttonStates[buttonName];
+
+	if not state then return end;
+
+	state.Button.BackgroundTransparency = configuration.selectedBackgroundTransparency;
+	state.Button.BackgroundColor3 = configuration.selectedBackgroundColor;
+	state.Button.TextColor3 = configuration.selectedTextColor;
+
+	if state.Stroke then
+		state.Stroke.Color = configuration.selectedStrokeColor;
+	end;
+end;
+
+local function applyDefaultStyle(buttonName)
+	local state = buttonStates[buttonName];
+
+	if not state then return end;
+
+	state.Button.BackgroundTransparency = state.BackgroundTransparency;
+	state.Button.BackgroundColor3 = state.BackgroundColor3;
+	state.Button.TextColor3 = state.TextColor3;
+
+	if state.Stroke then
+		state.Stroke.Color = state.StrokeColor;
+	end;
+end;
+
+local function popButton(state)
+	state.PopRun += 1;
+
+	local run = state.PopRun;
+	local button = state.Button;
+
+	if state.ScaleTween then
+		state.ScaleTween:Cancel();
+	end;
+
+	if state.RotationTween then
+		state.RotationTween:Cancel();
+	end;
+
+	button.Rotation = 0;
+
+	state.ScaleTween = tweenService:Create(
+		state.Scale,
+		TweenInfo.new(configuration.popInDuration, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{
+			Scale = configuration.selectedScale,
+		}
+	);
+
+	state.ScaleTween:Play();
+
+	local direction = random:NextInteger(0, 1) == 0 and -1 or 1;
+
+	task.spawn(function()
+		local tilt = tweenService:Create(
+			button,
+			TweenInfo.new(configuration.wobbleInDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				Rotation = configuration.wobbleAngle * direction,
+			}
+		);
+
+		state.RotationTween = tilt;
+
+		tilt:Play();
+		tilt.Completed:Wait();
+
+		if state.PopRun ~= run then return end;
+
+		local settle = tweenService:Create(
+			button,
+			TweenInfo.new(configuration.wobbleSettleDuration, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out),
+			{
+				Rotation = 0,
+			}
+		);
+
+		state.RotationTween = settle;
+
+		settle:Play();
+	end);
+end;
+
+local function releaseButton(state)
+	state.PopRun += 1;
+
+	if state.ScaleTween then
+		state.ScaleTween:Cancel();
+	end;
+
+	if state.RotationTween then
+		state.RotationTween:Cancel();
+	end;
+
+	state.ScaleTween = tweenService:Create(
+		state.Scale,
+		TweenInfo.new(configuration.popOutDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Scale = 1,
+		}
+	);
+
+	state.RotationTween = tweenService:Create(
+		state.Button,
+		TweenInfo.new(configuration.popOutDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Rotation = 0,
+		}
+	);
+
+	state.ScaleTween:Play();
+	state.RotationTween:Play();
+end;
+
+local function selectCategory(buttonName, instant)
+	if selectedButtonName == buttonName then return end;
+
+	if selectedButtonName then
+		applyDefaultStyle(selectedButtonName);
+		releaseButton(buttonStates[selectedButtonName]);
+	end;
+
+	selectedButtonName = buttonName;
+
+	applySelectedStyle(buttonName);
+
+	if instant then
+		buttonStates[buttonName].Scale.Scale = configuration.selectedScale;
+	else
+		popButton(buttonStates[buttonName]);
+	end;
+
+	local data = categoryData[buttonName];
+
+	task.spawn(typeText, categoryLabel, data.Title);
+	task.spawn(typeText, windspeedLabel, data.Speed);
+end;
+
+local function tweenSpawnScale(target, duration, easingStyle)
+	if spawnScaleTween then
+		spawnScaleTween:Cancel();
+	end;
+
+	spawnScaleTween = tweenService:Create(
+		spawnScale,
+		TweenInfo.new(duration, easingStyle, Enum.EasingDirection.Out),
+		{
+			Scale = target,
+		}
+	);
+
+	spawnScaleTween:Play();
+end;
+
+local function updateSpawnText()
+	if not spawnLabel then return end;
+
+	if spawnFlashing then
+		spawnLabel.Text = configuration.spawnedText;
+		return;
+	end;
+
+	if spawnLocked then
+		local remaining = spawnLockedUntil - os.clock();
+
+		if remaining > 0 then
+			spawnLabel.Text = configuration.spawnCooldownPrefix .. math.ceil(remaining) .. 's';
+		else
+			spawnLabel.Text = configuration.spawnActiveText;
+		end;
+
+		return;
+	end;
+
+	spawnLabel.Text = spawnDefaultText;
+end;
+
+local function flashSpawned()
+	spawnFlashRun += 1;
+
+	local run = spawnFlashRun;
+
+	spawnFlashing = true;
+
+	if spawnColorTween then
+		spawnColorTween:Cancel();
+	end;
+
+	updateSpawnText();
+
+	spawnColorTween = tweenService:Create(
+		spawnButton,
+		TweenInfo.new(configuration.spawnFlashInDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			BackgroundColor3 = configuration.spawnFlashColor,
+		}
+	);
+
+	spawnColorTween:Play();
+
+	task.spawn(function()
+		task.wait(configuration.spawnFlashInDuration + configuration.spawnFlashHoldDuration);
+
+		if run ~= spawnFlashRun then return end;
+
+		local outTween = tweenService:Create(
+			spawnButton,
+			TweenInfo.new(configuration.spawnFlashOutDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				BackgroundColor3 = configuration.spawnRestColor,
+			}
+		);
+
+		spawnColorTween = outTween;
+
+		outTween:Play();
+		outTween.Completed:Wait();
+
+		if run ~= spawnFlashRun then return end;
+
+		spawnFlashing = false;
+
+		updateSpawnText();
+	end);
+end;
+
+local function startCooldown(categoryName)
+	local cooldown = configuration.spawnCooldowns[categoryName] or configuration.spawnDefaultCooldown;
+
+	spawnLocked = true;
+	spawnLockedUntil = os.clock() + cooldown;
+
+	tweenSpawnScale(1, configuration.spawnHoverDuration, Enum.EasingStyle.Quad);
+
+	task.spawn(function()
+		while spawnLocked do
+			local remaining = spawnLockedUntil - os.clock();
+
+			if remaining <= 0 and not TyphoonSimulation.IsRunning() then
+				spawnLocked = false;
+
+				break;
+			end;
+
+			updateSpawnText();
+
+			task.wait(configuration.spawnCooldownTickRate);
+		end;
+
+		updateSpawnText();
+
+		if spawnHovering then
+			tweenSpawnScale(configuration.spawnHoverScale, configuration.spawnHoverDuration, Enum.EasingStyle.Back);
+		end;
+	end);
+end;
+
+spawnButton.MouseEnter:Connect(function()
+	spawnHovering = true;
+
+	if spawnLocked then return end;
+
+	tweenSpawnScale(configuration.spawnHoverScale, configuration.spawnHoverDuration, Enum.EasingStyle.Back);
+end);
+
+spawnButton.MouseLeave:Connect(function()
+	spawnHovering = false;
+
+	tweenSpawnScale(1, configuration.spawnHoverDuration, Enum.EasingStyle.Quad);
+end);
+
+spawnButton.MouseButton1Down:Connect(function()
+	if spawnLocked then return end;
+
+	tweenSpawnScale(configuration.spawnPressScale, configuration.spawnPressDuration, Enum.EasingStyle.Quad);
+end);
+
+spawnButton.MouseButton1Up:Connect(function()
+	local target = (spawnHovering and not spawnLocked) and configuration.spawnHoverScale or 1;
+
+	tweenSpawnScale(target, configuration.spawnHoverDuration, Enum.EasingStyle.Back);
+end);
+
+local function isCategoryUnlocked(categoryName)
+	local packId = configuration.categoryPacks[categoryName];
+
+	if not packId then return true end;
+
+	return player:GetAttribute(configuration.ownedPrefix .. packId) == true;
+end;
+
+spawnButton.Activated:Connect(function()
+	if spawnLocked then return end;
+	if not isCategoryUnlocked(selectedButtonName) then return end;
+
+	local category = selectedButtonName;
+	local started = TyphoonSimulation.Start(category);
+
+	if not started then return end;
+
+	local strongest = player:GetAttribute('StrongestStorm');
+
+	if not strongest or categoryRank[category] > categoryRank[strongest] then
+		player:SetAttribute('StrongestStorm', category);
+	end;
+
+	player:SetAttribute('TyphoonActive', true);
+
+	flashSpawned();
+	startCooldown(category);
+end);
+
+for _, buttonName in categoryOrder do
+	local button = spawnFrame:WaitForChild('SpawnButtonGrid'):WaitForChild(buttonName);
+	local stroke = button:FindFirstChildOfClass('UIStroke');
+	local scale = button:FindFirstChildOfClass('UIScale');
+
+	if not scale then
+		scale = Instance.new('UIScale');
+		scale.Scale = 1;
+		scale.Parent = button;
+	end;
+
+	buttonStates[buttonName] = {
+		Button = button,
+		Stroke = stroke,
+		Scale = scale,
+		ScaleTween = nil,
+		RotationTween = nil,
+		PopRun = 0,
+		BackgroundTransparency = button.BackgroundTransparency,
+		BackgroundColor3 = button.BackgroundColor3,
+		TextColor3 = button.TextColor3,
+		StrokeColor = stroke and stroke.Color or Color3.new(),
+	};
+
+	button.Activated:Connect(function()
+		selectCategory(buttonName, false);
+	end);
+end;
+
+local function refreshCategoryButtons(animate)
+	for _, buttonName in categoryOrder do
+		local state = buttonStates[buttonName];
+		local unlocked = isCategoryUnlocked(buttonName);
+
+		if state.Button.Visible ~= unlocked then
+			state.Button.Visible = unlocked;
+
+			if unlocked and animate then
+				state.PopRun += 1;
+
+				if state.ScaleTween then
+					state.ScaleTween:Cancel();
+				end;
+
+				state.Scale.Scale = 0;
+
+				state.ScaleTween = tweenService:Create(
+					state.Scale,
+					TweenInfo.new(configuration.popInDuration, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+					{
+						Scale = 1,
+					}
+				);
+
+				state.ScaleTween:Play();
+			end;
+		end;
+	end;
+
+	if selectedButtonName and not isCategoryUnlocked(selectedButtonName) then
+		for index = categoryRank[selectedButtonName] - 1, 1, -1 do
+			if isCategoryUnlocked(categoryOrder[index]) then
+				selectCategory(categoryOrder[index], false);
+
+				break;
+			end;
+		end;
+	end;
+end;
+
+for _, packId in configuration.categoryPacks do
+	player:GetAttributeChangedSignal(configuration.ownedPrefix .. packId):Connect(function()
+		refreshCategoryButtons(true);
+	end);
+end;
+
+refreshCategoryButtons(false);
+
+player:GetAttributeChangedSignal(configuration.pointsAttributeName):Connect(updatePoints);
+
+infill.Size = UDim2.new(0, 0, 1, 0);
+
+updatePoints();
+selectCategory(configuration.defaultCategory, true);
+updateMapDestroyed();
+
+task.spawn(function()
+	while true do
+		updateMapDestroyed();
+
+		task.wait(configuration.percentagePollRate);
+	end;
+end);
+
+local typhoonActive = nil;
+
+task.spawn(function()
+	while true do
+		local active = TyphoonSimulation.GetPhase() ~= configuration.stormInfoIdlePhase;
+
+		if active ~= typhoonActive then
+			typhoonActive = active;
+
+			if not active and player:GetAttribute('MapFullyDestroyed') == true then
+				player:SetAttribute('ReportActive', true);
+			end;
+
+			player:SetAttribute('TyphoonActive', active);
+		end;
+
+		setSpawnMenuShown(not active and player:GetAttribute('ReportActive') ~= true);
+
+		if active then
+			showStormInfo();
+			updateStormInfo();
+		else
+			hideStormInfo();
+		end;
+
+		task.wait(configuration.stormInfoPollRate);
+	end;
+end);
