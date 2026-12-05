@@ -1,0 +1,87 @@
+local ShopData = {
+	['Gettingstarted'] = {
+		Title = 'Getting started';
+		Order = {
+			[1] = {'Description', 'WINDHAVOC is a destruction sandbox. WINDHAVOC is a fairly easy to play game, the premise is that you spawn storms and tear apart a city, then use what you earn to unlock bigger storms and bigger cities.'};
+			[2] = {'Frame'};
+			[3] = {'Subtitle', 'MOVING AROUND'};
+			[4] = {'Frame'};
+			[5] = {'Description', 'The game plays like a 2D game, but the city is in 3D. Move left and right to look across the city. Buildings are kept really simple, so the game runs smoothly on most weak devices.'}
+		};
+	};
+	['Spawningstorm'] = {
+		Title = 'Spawning storms';
+		Order = {
+			[1] = {'Description', 'Spawning is one of the most fundamental parts of WINDHAVOC, and also gives way to the main part of WINDHAVOC: Destruction.'};
+			[2] = {'Description', 'Use the toolbar on the left side of the screen to spawn a typhoon into the city. Pick a typhoon category, and then press Spawn Typhoon to unleash the chaos.'};
+			[3] = {'Frame'};
+			[4] = {'Subtitle', 'WHAT YOU CAN SPAWN'};
+			[5] = {'Frame'};
+			[6] = {'Description', 'The Typhoon Pack is unlocked from the start. This pack gives you basic Tropical Depressions, Tropical Storms, Category 1 Hurricanes, and Category 2 Hurricanes, so you can start destroying the map right away.'};
+			[7] = {'Description', 'Right now, the other packs such as the Category 3 Pack unlock more storm categories, destroying even more part of the city.'};
+			[8] = {'Frame'};
+			[9] = {'Subtitle', 'TIP'};
+			[10] = {'Frame'};
+			[11] = {'Description', 'Every part that is destroyed is recorded. When you finish your destruction, it will give you half the parts you destroyed, into Destruction Points.'};
+		};
+	};
+	['Destructionpoints'] = {
+		Title = 'Destruction Points';
+		Order = {
+			[1] = {'Description', 'Destruction Points are the main currency of WINDHAVOC. They are shortened to DP, and used to purchase maps and Destruction Packs.'};
+			[2] = {'Description', 'As mentioned in Spawning storms, the total amount of parts that is destroyed in a map, is halved and given to you.'};
+			[3] = {'Frame'};
+			[4] = {'Subtitle', 'SPENDING POINTS'};
+			[5] = {'Frame'};
+			[6] = {'Description', 'When you get enough Destruction Points, you may have enough Destruction Points to purchase Destruction Packs and maps. Purchasing either one of this gives you a new upgrade to destruction, or a bigger playground to play with.'};
+		};
+	};
+	['Shopandpacks'] = {
+		Title = 'Shop and packs';
+		Order = {
+			[1] = {'Description', 'As mentioned previously, the shop is used to purchase Destruction Packs and Maps. Packs add new categories of a hurricane so you can cause more destruction.'};
+			[2] = {'Frame'};
+			[3] = {'Subtitle', 'DESTRUCTION PACKS'};
+			[4] = {'Frame'};
+			[5] = {'Description', 'The Typhoon Pack is free. This gives you automatic access to spawn Tropical Depressions, Tropical Storms, Category 1 Hurricanes, and Category 2 Hurricanes.'};
+			[6] = {'Frame'};
+			[7] = {'Description', 'The Category 3 Hurricane pack costs 1600 DP, and gives you the access to spawn Category 3 Hurricanes.'};
+			[8] = {'Description', 'The Category 4 Hurricane pack costs 2800 DP, and gives you the access to spawn Category 4 Hurricanes.'};
+			[9] = {'Description', 'The Category 5 Hurricane pack costs 4500 DP, and gives you the access to spawn Category 5 Hurricanes.'};
+			[10] = {'Frame'};
+			[11] = {'Description', 'Some updates will add a new pack. For more information on the new pack, you can read about it in the News tab.'};
+		};
+	};
+	['Maps'] = {
+		Title = 'Maps';
+		Order = {
+			[1] = {'Description', 'Maps serve as your playground to destroy the map. Your objective is to fully destroy the map, or if you can\'t, just finish the game.'};
+			[2] = {'Description', 'You first start out with The Hamlet. The Hamlet is a very small community, only 5 houses and 1 store. If you don\'t like the size, you can destroy it, and save up to buy a bigger map such as The Village.'};
+			[3] = {'Frame'};
+			[4] = {'Subtitle', 'MAPS'};
+			[5] = {'Frame'};
+			[6] = {'Description', 'The Village costs 200 DP, and is a better upgrade from The Hamlet, with much more to offer.'};
+			[7] = {'Description', 'The Town costs 400 DP, and is a much more bigger upgrade from The Village, with much more to destroy.'};
+			[8] = {'Description', 'The Small City costs 800 DP, and is an even bigger upgrade from The Town, with even more to destroy.'};
+			[9] = {'Frame'};
+			[10] = {'Description', 'Bigger maps hold more houses, grocery stores, schools and power poles. Once you own two or more maps, a map selector appears so you can choose which one to load into, so that you can destroy it.'};
+			[11] = {'Description', 'As of today, there are 4 total maps inside the game.'};
+		};
+	};
+	['Refundsandsales'] = {
+		Title = 'Refunds and sales';
+		Order = {
+			[1] = {'Description', 'Don\'t like the item you purchased? No worries, you can refund them! Refunding an item gives you 90% of what you paid for.'};
+			[2] = {'Frame'};
+			[3] = {'Subtitle', 'SALES (FEATURE COMING ON v1.2.0)'};
+			[4] = {'Frame'};
+			[5] = {'Description', 'Every week, a sale is launched. A sale can affect 1 to 4 items, which can affect packs and maps together. The sale discounts all included items randomly, but only goes up to 75%. A sale does not last forever, though, as sales can last from 1 to 5 days.'};
+			[6] = {'Frame'};
+			[7] = {'Subtitle', 'BUYING ITEMS ON SALE'};
+			[8] = {'Frame'};
+			[9] = {'Description', 'If you purchase something on sale, its page says so and shows the price you paid. This note will disappear when you refund it, and buying it again at the normal price will not show the note.'};
+		};
+	};
+};
+
+return ShopData;
