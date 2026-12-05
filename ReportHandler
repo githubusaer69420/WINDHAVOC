@@ -266,6 +266,38 @@ local defaultProfile = {
 	Landmarks = 'its homes and its shops',
 };
 
+local outletName = 'WINDHAVOC Daily';
+
+local reporterNames = {
+	'Maria Delgado',
+	'Tomas Reyes',
+	'Ana Villanueva',
+	'Jun Park',
+	'Sofia Lim',
+	'Marcus Hale',
+	'Elena Cruz',
+	'Daniel Okafor',
+};
+
+local residentNames = {
+	'Rosa Mendoza',
+	'Carlos Dimaano',
+	'Lena Whitfield',
+	'Arturo Santos',
+	'Mei Tanaka',
+	'Gabriel Ortiz',
+	'Nora Castillo',
+	'Benjamin Cole',
+};
+
+local officialNames = {
+	'Mayor Elaine Rivas',
+	'Emergency Management Director Paul Navarro',
+	'Fire Chief Teodoro Lacson',
+	'Regional Weather Coordinator Dr. Amara Quinn',
+	'Public Works Commissioner Helen Barros',
+};
+
 local titleFormats = {
 	'{storm} Hits {map}!',
 	'{storm} Devastates {map}',
@@ -279,17 +311,54 @@ local titleFormats = {
 	'{storm} Flattens Much Of {map}',
 };
 
-local descriptionFormats = {
-	'A {adj} {stormLower} tore through {settlement} this week, leaving {residents} in shock as winds of up to {kph} km/h ripped across every street in a matter of minutes. The storm destroyed {facilities}, and among the hardest hit areas were {landmarks}. Emergency crews say it will take weeks just to clear the debris, and many families are unsure where they will sleep tonight.',
-	'Residents of {place} woke to a scene of devastation after a {adj} {stormLower} swept across {settlement}, packing sustained winds of {kph} km/h. The storm claimed {facilities}, and among the hardest hit areas were {landmarks}. Witnesses described the roar of the wind as deafening, with roofs, walls and windows giving way within minutes of the storm reaching its peak.',
-	'It was supposed to be an ordinary week in {place}, until a {adj} {stormLower} arrived and changed everything. Winds reaching {kph} km/h battered {settlement}, shredding rooftops and scattering debris across every street. The onslaught destroyed {facilities}, while {landmarks} suffered some of the worst damage. Officials have called it one of the most destructive storms ever to strike the area.',
-	'Emergency services in {place} are struggling to cope after a {adj} {stormLower} ripped through {settlement} with winds of up to {kph} km/h. In a matter of minutes the storm wrecked {facilities}, and {landmarks} were left barely recognizable. Survivors say the sky turned dark long before the worst of it arrived, and that there was little anyone could do except hold on.',
-	'A {adj} {stormLower} has left {settlement} battered and broken, with {residents} now facing the long road to recovery. Gusts of {kph} km/h tore through the streets of {place}, wiping out {facilities}. Among the first to fall were {landmarks}, and officials warn that the full cost of the damage may not be known for some time.',
-	'Few in {place} will forget the day a {adj} {stormLower} bore down on {settlement}. Wind speeds of {kph} km/h flattened everything in their path and reduced {facilities} to rubble. Neighbours who survived the storm are now sifting through what remains of {landmarks}, searching for anything worth saving.',
-	'Locals are calling it a disaster after a {adj} {stormLower} slammed into {place} this week. Howling winds of {kph} km/h swept across {settlement}, snapping power lines, shattering glass and tearing buildings apart. In total the storm destroyed {facilities}, with {landmarks} bearing the brunt of the damage. Clean up crews have begun the slow work of clearing the wreckage.',
-	'The skies over {place} darkened early as a {adj} {stormLower} closed in on {settlement}, and by nightfall the damage was impossible to ignore. Winds of up to {kph} km/h ripped through the area and destroyed {facilities}. Among the places hit hardest were {landmarks}. Authorities say it is a small miracle that {residents} made it through the night.',
-	'A {adj} {stormLower} has swept through {settlement}, leaving a trail of destruction that stretches across {place}. With winds of {kph} km/h, the storm destroyed {facilities} and left {landmarks} in ruins. Survivors describe walls collapsing, windows exploding and roofs lifting clean away, all within a few frantic minutes. Rebuilding is expected to take a very long time.',
-	'After hours of howling wind, a {adj} {stormLower} has finally passed over {place}, but it leaves {settlement} unrecognizable. Gusts of {kph} km/h destroyed {facilities}, and {landmarks} were hit especially hard. Now {residents} are gathering what they can and trying to make sense of the damage, while officials promise that help is on the way.',
+local subheadFormats = {
+	'Winds of up to {kph} km/h ({mph} mph) battered {settlement} as officials count the cost of the damage.',
+	'With {percent}% of the area damaged, {residents} now face a long and uncertain recovery.',
+	'Crews have begun the slow work of clearing debris while {folk} take stock of what is left.',
+	'Authorities call the {stormLower} one of the most destructive events {settlement} has ever endured.',
+	'Homes, shops and streets lie in pieces after a {adj} {stormLower} swept across {place}.',
+};
+
+local ledeFormats = {
+	'A {adj} {stormLower} tore through {settlement} this week, leaving {residents} in shock as winds of up to {kph} km/h ({mph} mph) ripped across every street in a matter of minutes. By the time the storm moved on, {facilities} had been destroyed, and the damage reached {percent}% of everything standing in the area.',
+	'Residents of {place} woke to a scene of devastation after a {adj} {stormLower} swept across {settlement}, packing sustained winds of {kph} km/h ({mph} mph). The storm claimed {facilities}, leaving the streets buried under broken glass, splintered timber and torn roofing.',
+	'It was supposed to be an ordinary week in {place}, until a {adj} {stormLower} arrived and changed everything. Winds reaching {kph} km/h ({mph} mph) battered {settlement}, and when the skies finally cleared, {facilities} were gone and {percent}% of the area lay damaged.',
+	'Emergency services in {place} are struggling to cope after a {adj} {stormLower} ripped through {settlement} with winds of up to {kph} km/h ({mph} mph). In a matter of minutes the storm wrecked {facilities}, and what remains of the neighborhood is barely recognizable.',
+	'Few in {place} will forget the day a {adj} {stormLower} bore down on {settlement}. Wind speeds of {kph} km/h ({mph} mph) flattened everything in their path and reduced {facilities} to rubble, according to preliminary figures released by local officials.',
+	'A {adj} {stormLower} has left {settlement} battered and broken, with {residents} now facing the long road to recovery. Gusts of {kph} km/h ({mph} mph) tore through {place}, wiping out {facilities} and damaging {percent}% of all structures in the area.',
+};
+
+local damageFormats = {
+	'Among the hardest hit were {landmarks}. {utilities} {tanks} Survey teams say many of the surviving buildings are structurally unsafe and have been marked off limits until engineers can inspect them.',
+	'Aerial surveys show a trail of destruction running straight through the heart of {settlement}. {landmarks} took the worst of it. {utilities} {tanks}',
+	'Damage assessors described a landscape of twisted metal and scattered debris, with {landmarks} suffering some of the most severe losses. {utilities} {tanks} Early estimates suggest the damage will take months to repair.',
+	'The destruction was not evenly spread. {landmarks} were left barely standing, while other parts of {settlement} escaped with broken windows and missing shingles. {utilities} {tanks}',
+};
+
+local residentQuoteFormats = {
+	'"I have lived here my whole life and I have never heard anything like it," said {resident}, standing in front of what used to be a home. "The roof went first, then the windows, and then it felt like the whole house was being pulled apart. We just held on and waited for it to end."',
+	'"The sky turned dark long before the worst of it arrived," recalled {resident}, a longtime local. "Then the wind picked up and it sounded like a train running through the street. When it was finally over, I walked outside and could not find half of my neighbors\' houses."',
+	'"We got everyone down to the lowest floor and waited," said {resident}. "You could hear things hitting the walls, glass breaking, the roof groaning. I kept telling the kids it would be over soon. I did not believe it myself."',
+	'"Everything we built is gone," said {resident}, sifting through the debris. "But we are all alive, and that is what matters. We will start again. We do not have a choice."',
+};
+
+local officialQuoteFormats = {
+	'"This was a {adj} storm, and it hit {place} harder than anything we have modeled," said {official}. "Our first priority is making sure every resident is accounted for and has shelter tonight. After that, we begin the work of rebuilding."',
+	'"We want to thank the crews who worked through the night in dangerous conditions," {official} told reporters. "The damage is serious, but the community has shown real strength. We will not leave anyone behind."',
+	'"Preliminary reports put the damage at {percent}% of the area, and that number may rise as teams reach more neighborhoods," said {official}. "Residents should stay away from downed lines and unstable buildings."',
+	'"Storms like this are a reminder of how quickly things can change," said {official}. "We are asking everyone to be patient, stay informed, and check on their neighbors."',
+};
+
+local responseFormats = {
+	'Emergency crews, volunteers and utility workers spent the hours after the storm clearing roads and searching damaged buildings. Temporary shelters have been opened for families who cannot return home, and relief supplies including food, water and blankets are being distributed across {settlement}. Officials say evacuations ahead of the storm helped keep the human toll low.',
+	'Clean-up teams moved in as soon as the winds dropped, cutting through fallen debris and tarping broken roofs. Shelters have opened for displaced families, and a hotline has been set up for residents to report missing belongings and request help. Authorities praised {folk} for following warnings and moving to safer ground in time.',
+	'Rescue and recovery teams worked through the night, going door to door to confirm that residents were safe. Volunteers from across the region have arrived with generators, water and hot meals, while engineers begin the long process of inspecting what is left of {settlement}.',
+};
+
+local outlookFormats = {
+	'Forecasters say the {stormLower} has now weakened and is moving away from {place}, but officials warn that flooding, loose debris and damaged power lines will remain a danger for days. Rebuilding is expected to take a very long time, and many families are already asking how they will start over.',
+	'Looking ahead, officials say a full damage report will be released once every street has been surveyed. For now, {residents} are being urged to stay off the roads, conserve supplies and follow updates from local authorities. {outlet} will continue to follow this story as it develops.',
+	'As the clouds clear over {place}, the work of recovery is only beginning. Insurance assessors, engineers and relief agencies are expected to arrive in the coming days, and local leaders have promised that {settlement} will rise again. {outlet} will bring you more as it happens.',
 };
 
 local structureGroups = {
@@ -468,15 +537,45 @@ local function buildFacilities(destroyedCounts)
 	return joinList(parts);
 end;
 
-local function generateNews(mapName, strongest, destroyedCounts)
+local function pickFrom(list)
+	return list[random:NextInteger(1, #list)];
+end;
+
+local function generateNews(mapName, strongest, destroyedCounts, totals)
+	totals = totals or {};
+	destroyedCounts = destroyedCounts or {};
+
 	local profile = getMapProfile(mapName);
 	local storm = stormNews[strongest] or defaultStormNews;
+
+	local totalAll = 0;
+	local destroyedAll = 0;
+
+	for index = 1, #structureGroups do
+		totalAll += totals[index] or 0;
+		destroyedAll += destroyedCounts[index] or 0;
+	end;
+
+	local percent = totalAll > 0 and math.floor(destroyedAll / totalAll * 100 + 0.5) or 0;
+
+	local utilities = 'Utility crews are still assessing the condition of the power network.';
+
+	if (destroyedCounts[4] or 0) > 0 then
+		utilities = 'Utility crews report ' .. pluralize(destroyedCounts[4], 'power pole', 'power poles') .. ' down, leaving live wires across several streets and knocking out electricity to large sections of the area.';
+	end;
+
+	local tanks = '';
+
+	if (destroyedCounts[5] or 0) > 0 then
+		tanks = 'Officials also confirmed that ' .. pluralize(destroyedCounts[5], 'water tank', 'water tanks') .. ' collapsed, raising concerns about the local water supply.';
+	end;
 
 	local values = {
 		storm = storm.Name,
 		stormLower = storm.Lower,
 		adj = storm.Adjective,
 		kph = tostring(storm.Kph),
+		mph = tostring(math.floor(storm.Kph / 1.60934 + 0.5)),
 		map = profile.Name,
 		place = profile.Place,
 		settlement = profile.Settlement,
@@ -484,10 +583,34 @@ local function generateNews(mapName, strongest, destroyedCounts)
 		residents = profile.Residents,
 		landmarks = profile.Landmarks,
 		facilities = buildFacilities(destroyedCounts),
+		percent = tostring(percent),
+		utilities = utilities,
+		tanks = tanks,
+		outlet = outletName,
+		resident = pickFrom(residentNames),
+		official = pickFrom(officialNames),
 	};
 
-	local title = fillTemplate(titleFormats[random:NextInteger(1, #titleFormats)], values);
-	local description = fillTemplate(descriptionFormats[random:NextInteger(1, #descriptionFormats)], values);
+	local title = fillTemplate(pickFrom(titleFormats), values);
+	local subhead = fillTemplate(pickFrom(subheadFormats), values);
+	local byline = pickFrom(reporterNames);
+	local dateline = string.upper(profile.Name);
+
+	local paragraphs = {
+		'<i>' .. subhead .. '</i>',
+		'<b>By ' .. byline .. '</b> | ' .. outletName .. ' Staff Reporter',
+		'<b>' .. dateline .. '</b> - ' .. fillTemplate(pickFrom(ledeFormats), values),
+		fillTemplate(pickFrom(damageFormats), values),
+		fillTemplate(pickFrom(residentQuoteFormats), values),
+		fillTemplate(pickFrom(officialQuoteFormats), values),
+		fillTemplate(pickFrom(responseFormats), values),
+		fillTemplate(pickFrom(outlookFormats), values),
+	};
+
+	local description = table.concat(paragraphs, '\n\n');
+
+	description = string.gsub(description, '%s+%.', '.');
+	description = string.gsub(description, '  +', ' ');
 
 	return title, description;
 end;
@@ -707,7 +830,7 @@ local function populateReport()
 	end;
 
 	if not newsCache then
-		local success, title, description = pcall(generateNews, mapName, strongest, destroyedCounts);
+		local success, title, description = pcall(generateNews, mapName, strongest, destroyedCounts, totals);
 
 		if success then
 			newsCache = {
