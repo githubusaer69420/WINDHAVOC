@@ -1,0 +1,1073 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local tweenService = game:GetService('TweenService');
+
+local player = players.LocalPlayer;
+while player:GetAttribute('DataLoaded') ~= true do
+	player:GetAttributeChangedSignal('DataLoaded'):Wait();
+end;
+
+local shopGui = script.Parent;
+local shopFrame = shopGui:WaitForChild('ShopFrame'):WaitForChild('Shop');
+
+local ShopData = require(replicatedStorage:WaitForChild('ShopData'));
+
+local pointsFrame = shopFrame:WaitForChild('DestructionPoints');
+local pointsLabel = pointsFrame:WaitForChild('Points');
+
+local packFrame = shopFrame:WaitForChild('PackFrame');
+local moreInfo = packFrame:WaitForChild('MoreInfo');
+local packScroll = packFrame:WaitForChild('PackScroll');
+local moreInfoName = moreInfo:WaitForChild('PackName');
+local moreInfoPrice = moreInfo:WaitForChild('PackPrice');
+local moreInfoDescription = moreInfo:WaitForChild('PackDescription');
+local moreInfoPurchaseButton = moreInfo:WaitForChild('Purchase');
+local moreInfoRefundButton = moreInfo:WaitForChild('Refund');
+
+local mapsFrame = shopFrame:WaitForChild('MapsFrame');
+local mapScroll = mapsFrame:WaitForChild('MapScroll');
+
+local packsTabButton = shopFrame:WaitForChild('DestructionPacks');
+local mapsTabButton = shopFrame:WaitForChild('Maps');
+
+local packTemplate = script:WaitForChild('PackFrame');
+local mapTemplate = script:WaitForChild('MapFrame');
+
+local openShopEvent = replicatedStorage:WaitForChild('OpenShop');
+local ShopData = require(replicatedStorage:WaitForChild('ShopData'));
+
+local mapImages = {};
+
+for _, mapItem in ShopData.Maps do
+	mapImages[mapItem.Id] = mapItem.Image;
+end;
+
+local configuration = {
+	pointsAttributeName = 'DestructionPoints',
+	ownedPrefix = 'Owned_',
+	paidPrefix = 'Paid_',
+	refundRatio = 0.9,
+	freeText = 'FREE',
+	ownedText = 'OWNED',
+	priceSuffix = ' DP',
+	purchaseText = 'PURCHASE - ',
+	refundText = 'REFUND +',
+	unlockedText = 'UNLOCKED',
+	notEnoughText = 'NOT ENOUGH POINTS',
+	notEnoughDuration = 1.5,
+	defaultTab = 'Packs',
+
+	selectedColor = Color3.fromRGB(79, 179, 255),
+	selectedTextColor = Color3.fromRGB(0, 0, 0),
+	selectedBackgroundTransparency = 0,
+
+	typeDelay = 0.02,
+	maxTypeDuration = 1.2,
+
+	tabColorDuration = 0.25,
+	tabSlideOffset = UDim2.fromScale(0, 0),
+	tabSlideDuration = 0.45,
+	openIntroDelay = 0.35,
+	entryStagger = 0.07,
+	maxStaggerTotal = 0.5,
+	moreInfoDelay = 0.15,
+
+	popStartScale = 0,
+	popDuration = 0,
+	buttonPopStartScale = 0,
+	buttonPopDuration = 0,
+
+	hoverScale = 1.01,
+	pressScale = 0.99,
+	hoverDuration = 0.15,
+	pressDuration = 0.08,
+	packHoverScale = 1.02,
+
+	packStrokeDuration = 0.25,
+	pulseScale = 1.15,
+	pulseDuration = 0.1,
+
+	pointsCountDuration = 0.5,
+	pointsGainColor = Color3.fromRGB(80, 230, 120),
+	pointsLossColor = Color3.fromRGB(255, 90, 90),
+	pointsFlashHold = 0.4,
+	notEnoughColor = Color3.fromRGB(255, 90, 90),
+};
+
+local packs = ShopData.Packs;
+local maps = ShopData.Maps;
+
+local packEntries = {};
+local mapEntries = {};
+local warnUntil = {};
+local tabStates = {};
+
+local selectedPackId = nil;
+local currentTab = nil;
+local introRun = 0;
+
+local typeRuns = {};
+local targetTexts = {};
+local activeTweens = setmetatable({}, {__mode = 'k'});
+local originalColors = {};
+local colorRuns = {};
+
+local packRestPosition = packFrame.Position;
+local mapsRestPosition = mapsFrame.Position;
+
+local moreInfoPurchaseLabel = nil;
+local moreInfoRefundLabel = nil;
+local moreInfoReady = false;
+local moreInfoLabels = {moreInfoName, moreInfoPrice, moreInfoDescription};
+
+-- helpers
+
+local function tween(object, duration, easingStyle, easingDirection, goal)
+	local record = activeTweens[object];
+
+	if not record then
+		record = {};
+		activeTweens[object] = record;
+	end;
+
+	local newTween = tweenService:Create(object, TweenInfo.new(duration, easingStyle, easingDirection), goal);
+
+	for property in goal do
+		if record[property] then
+			record[property]:Cancel();
+		end;
+
+		record[property] = newTween;
+	end;
+
+	newTween:Play();
+
+	return newTween;
+end;
+
+local function getScale(object)
+	local scale = object:FindFirstChildOfClass('UIScale');
+
+	if not scale then
+		scale = Instance.new('UIScale');
+		scale.Scale = 1;
+		scale.Parent = object;
+	end;
+
+	return scale;
+end;
+
+local function formatNumber(number)
+	local text = tostring(math.floor(number));
+	local formatted = text:reverse():gsub('(%d%d%d)', '%1,'):reverse();
+
+	if formatted:sub(1, 1) == ',' then
+		formatted = formatted:sub(2);
+	end;
+
+	return formatted;
+end;
+
+local function getButtonLabel(button)
+	if not button then return nil end;
+
+	local label = button:FindFirstChildOfClass('TextLabel');
+
+	if label then return label end;
+
+	if button:IsA('TextButton') then
+		return button;
+	end;
+
+	return nil;
+end;
+
+-- typewriter
+
+local function typeText(label, text)
+	typeRuns[label] = (typeRuns[label] or 0) + 1;
+
+	local run = typeRuns[label];
+	local length = utf8.len(text) or #text;
+
+	label.Text = text;
+
+	if length == 0 then
+		label.MaxVisibleGraphemes = -1;
+		return;
+	end;
+
+	label.MaxVisibleGraphemes = 0;
+
+	local delay = math.min(configuration.typeDelay, configuration.maxTypeDuration / length);
+
+	for i = 1, length do
+		if typeRuns[label] ~= run then return end;
+
+		label.MaxVisibleGraphemes = i;
+
+		task.wait(delay);
+	end;
+
+	if typeRuns[label] == run then
+		label.MaxVisibleGraphemes = -1;
+	end;
+end;
+
+local function setText(label, text, animate)
+	if not label then return end;
+	if targetTexts[label] == text then return end;
+
+	targetTexts[label] = text;
+
+	if animate == false then
+		typeRuns[label] = (typeRuns[label] or 0) + 1;
+
+		label.Text = text;
+		label.MaxVisibleGraphemes = -1;
+
+		return;
+	end;
+
+	task.spawn(typeText, label, text);
+end;
+
+local function registerLabel(label)
+	if not label then return end;
+
+	targetTexts[label] = label.Text;
+end;
+
+local function clearLabel(label)
+	typeRuns[label] = (typeRuns[label] or 0) + 1;
+
+	label.MaxVisibleGraphemes = 0;
+end;
+
+local function replayText(label)
+	if not label or not targetTexts[label] then return end;
+
+	task.spawn(typeText, label, targetTexts[label]);
+end;
+
+-- feedback tweens
+
+local function addButtonFeedback(eventButton, scaleObject, hoverScale)
+	if not eventButton then return end;
+
+	local scale = getScale(scaleObject or eventButton);
+	local hovering = false;
+	local resolvedHover = hoverScale or configuration.hoverScale;
+
+	eventButton.MouseEnter:Connect(function()
+		hovering = true;
+
+		tween(scale, configuration.hoverDuration, Enum.EasingStyle.Back, Enum.EasingDirection.Out, {
+			Scale = resolvedHover,
+		});
+	end);
+
+	eventButton.MouseLeave:Connect(function()
+		hovering = false;
+
+		tween(scale, configuration.hoverDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			Scale = 1,
+		});
+	end);
+
+	eventButton.MouseButton1Down:Connect(function()
+		tween(scale, configuration.pressDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			Scale = configuration.pressScale,
+		});
+	end);
+
+	eventButton.MouseButton1Up:Connect(function()
+		tween(scale, configuration.hoverDuration, Enum.EasingStyle.Back, Enum.EasingDirection.Out, {
+			Scale = hovering and resolvedHover or 1,
+		});
+	end);
+end;
+
+local function popIn(object)
+	local scale = getScale(object);
+
+	scale.Scale = configuration.buttonPopStartScale;
+
+	tween(scale, configuration.buttonPopDuration, Enum.EasingStyle.Back, Enum.EasingDirection.Out, {
+		Scale = 1,
+	});
+end;
+
+local function pulse(object)
+	local scale = getScale(object);
+
+	task.spawn(function()
+		local up = tween(scale, configuration.pulseDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			Scale = configuration.pulseScale,
+		});
+
+		up.Completed:Wait();
+
+		tween(scale, configuration.pulseDuration * 2, Enum.EasingStyle.Back, Enum.EasingDirection.Out, {
+			Scale = 1,
+		});
+	end);
+end;
+
+local function shake(object)
+	task.spawn(function()
+		for _, angle in {4, -4, 2, -2, 0} do
+			local step = tween(object, 0.05, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+				Rotation = angle,
+			});
+
+			step.Completed:Wait();
+		end;
+	end);
+end;
+
+local function flashLabelColor(label, color, hold)
+	if not label then return end;
+
+	if not originalColors[label] then
+		originalColors[label] = label.TextColor3;
+	end;
+
+	colorRuns[label] = (colorRuns[label] or 0) + 1;
+
+	local run = colorRuns[label];
+
+	label.TextColor3 = color;
+
+	task.delay(hold, function()
+		if colorRuns[label] ~= run then return end;
+
+		tween(label, 0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			TextColor3 = originalColors[label],
+		});
+	end);
+end;
+
+-- data
+
+local function pluralize(count, singular, plural)
+	return count .. ' ' .. (count == 1 and singular or plural);
+end;
+
+local function formatPrice(price)
+	if price <= 0 then
+		return configuration.freeText;
+	end;
+
+	return formatNumber(price) .. configuration.priceSuffix;
+end;
+
+local featureDefinitions = {
+	{ Key = 'WaterTanks', Singular = 'water tank', Plural = 'water tanks' },
+	{ Key = 'WaterFacilities', Singular = 'water facility', Plural = 'water facilities' },
+	{ Key = 'IceCreamShops', Singular = 'ice cream shop', Plural = 'ice cream shops' },
+	{ Key = 'PowerFacilities', Singular = 'power facility', Plural = 'power facilities' },
+};
+
+local function joinList(parts)
+	local count = #parts;
+
+	if count == 0 then return '' end;
+	if count == 1 then return parts[1] end;
+	if count == 2 then return parts[1] .. ' and ' .. parts[2] end;
+
+	return table.concat(parts, ', ', 1, count - 1) .. ', and ' .. parts[count];
+end;
+
+local function buildFeatures(map)
+	local parts = {};
+
+	if map.Houses and map.Houses > 0 then
+		table.insert(parts, pluralize(map.Houses, 'house', 'houses'));
+	end;
+
+	if map.Schools and map.Schools > 0 then
+		table.insert(parts, pluralize(map.Schools, 'school', 'schools'));
+	end;
+
+	if map.Stores and map.Stores > 0 then
+		table.insert(parts, pluralize(map.Stores, 'grocery store', 'grocery stores'));
+	end;
+
+	local features = map.Features or {};
+
+	for _, definition in featureDefinitions do
+		local count = features[definition.Key];
+
+		if type(count) == 'number' and count > 0 then
+			table.insert(parts, pluralize(count, definition.Singular, definition.Plural));
+		end;
+	end;
+
+	local text = map.Name .. ' features ' .. joinList(parts);
+
+	if features.PowerPoles then
+		text ..= ' with power poles running to every single building';
+	end;
+
+	return text .. '.';
+end;
+
+local function getPoints()
+	return player:GetAttribute(configuration.pointsAttributeName) or 0;
+end;
+
+local function isOwned(item)
+	return player:GetAttribute(configuration.ownedPrefix .. item.Id) == true;
+end;
+
+local function getRefundAmount(item)
+	local paid = player:GetAttribute(configuration.paidPrefix .. item.Id) or item.Price;
+
+	return math.floor(paid * configuration.refundRatio);
+end;
+
+local function isWarning(item)
+	return (warnUntil[item.Id] or 0) > os.clock();
+end;
+
+local function getSelectedPack()
+	for _, item in packs do
+		if item.Id == selectedPackId then
+			return item;
+		end;
+	end;
+
+	return nil;
+end;
+
+-- points display (counts up / down)
+
+local displayedPoints = Instance.new('NumberValue');
+local lastPoints = getPoints();
+
+displayedPoints.Value = lastPoints;
+
+displayedPoints.Changed:Connect(function(value)
+	pointsLabel.Text = formatNumber(value);
+end);
+
+pointsLabel.Text = formatNumber(lastPoints);
+
+local function updatePoints()
+	local points = getPoints();
+
+	if points > lastPoints then
+		flashLabelColor(pointsLabel, configuration.pointsGainColor, configuration.pointsFlashHold);
+	elseif points < lastPoints then
+		flashLabelColor(pointsLabel, configuration.pointsLossColor, configuration.pointsFlashHold);
+	end;
+
+	lastPoints = points;
+
+	tween(displayedPoints, configuration.pointsCountDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+		Value = points,
+	});
+end;
+
+-- refreshing
+
+local function refreshMoreInfoButton(animate)
+	local item = getSelectedPack();
+
+	if not item then return end;
+
+	local isDefault = item.Price <= 0;
+	local owned = isOwned(item);
+
+	local showPurchase = not isDefault and not owned;
+	local showRefund = not isDefault and owned;
+
+	local purchaseWasVisible = moreInfoPurchaseButton.Visible;
+	local refundWasVisible = moreInfoRefundButton.Visible;
+
+	moreInfoPurchaseButton.Visible = showPurchase;
+	moreInfoRefundButton.Visible = showRefund;
+
+	if moreInfoReady then
+		if showPurchase and not purchaseWasVisible then
+			popIn(moreInfoPurchaseButton);
+		end;
+
+		if showRefund and not refundWasVisible then
+			popIn(moreInfoRefundButton);
+		end;
+	end;
+
+	if moreInfoPurchaseLabel then
+		if isWarning(item) then
+			setText(moreInfoPurchaseLabel, configuration.notEnoughText, animate);
+		else
+			setText(moreInfoPurchaseLabel, configuration.purchaseText .. formatNumber(item.Price), animate);
+		end;
+	end;
+
+	if moreInfoRefundLabel then
+		setText(moreInfoRefundLabel, configuration.refundText .. formatNumber(getRefundAmount(item)) .. configuration.priceSuffix, animate);
+	end;
+end;
+
+local function setButtonVisible(entry, button, visible)
+	if not button then return end;
+
+	local wasVisible = button.Visible;
+
+	button.Visible = visible;
+
+	if visible and not wasVisible and entry.Ready then
+		popIn(button);
+	end;
+end;
+
+local function refreshMap(entry, animate)
+	local item = entry.Item;
+	local owned = isOwned(item);
+	local isDefault = item.Price <= 0;
+	
+	if entry.Item.ComingSoon then
+		if entry.AlwaysUnlocked then
+			entry.AlwaysUnlocked.Visible = false;
+		end;
+
+		setButtonVisible(entry, entry.Purchase, false);
+		setButtonVisible(entry, entry.Refund, false);
+
+		return;
+	end;
+
+	if entry.AlwaysUnlocked then
+		entry.AlwaysUnlocked.Visible = isDefault;
+	end;
+
+	setButtonVisible(entry, entry.Purchase, not isDefault and not owned);
+	setButtonVisible(entry, entry.Refund, not isDefault and owned);
+
+	if entry.PurchaseLabel then
+		if isWarning(item) then
+			setText(entry.PurchaseLabel, configuration.notEnoughText, animate);
+		else
+			setText(entry.PurchaseLabel, configuration.purchaseText .. formatNumber(item.Price), animate);
+		end;
+	end;
+
+	if entry.RefundLabel then
+		setText(entry.RefundLabel, configuration.refundText .. formatNumber(getRefundAmount(item)) .. configuration.priceSuffix, animate);
+	end;
+end;
+
+local function getPackPriceText(item)
+	if isOwned(item) then
+		return configuration.ownedText;
+	end;
+
+	return formatPrice(item.Price);
+end;
+
+local function refreshPackPrices(animate)
+	for _, entry in packEntries do
+		setText(entry.PriceLabel, getPackPriceText(entry.Item), animate);
+	end;
+end;
+
+local function refreshAll(animate)
+	refreshMoreInfoButton(animate);
+	refreshPackPrices(animate);
+
+	for _, entry in mapEntries do
+		refreshMap(entry, animate);
+	end;
+end;
+
+-- buying / refunding
+
+local function purchase(item, button, label)
+	if item.ComingSoon then return end;
+	if isOwned(item) or item.Price <= 0 then return end;
+
+	local points = getPoints();
+
+	if points < item.Price then
+		warnUntil[item.Id] = os.clock() + configuration.notEnoughDuration;
+
+		refreshAll(true);
+
+		if button then
+			shake(button);
+		end;
+
+		flashLabelColor(label, configuration.notEnoughColor, configuration.notEnoughDuration);
+
+		task.delay(configuration.notEnoughDuration, function()
+			refreshAll(true);
+		end);
+
+		return;
+	end;
+
+	player:SetAttribute(configuration.pointsAttributeName, points - item.Price);
+	player:SetAttribute(configuration.paidPrefix .. item.Id, item.Price);
+	player:SetAttribute(configuration.ownedPrefix .. item.Id, true);
+
+	refreshAll(true);
+
+	if button then
+		pulse(button);
+	end;
+end;
+
+local function refund(item, button)
+	if item.ComingSoon then return end;
+	if not isOwned(item) or item.Price <= 0 then return end;
+
+	local amount = getRefundAmount(item);
+
+	player:SetAttribute(configuration.pointsAttributeName, getPoints() + amount);
+	player:SetAttribute(configuration.paidPrefix .. item.Id, nil);
+	player:SetAttribute(configuration.ownedPrefix .. item.Id, false);
+
+	refreshAll(true);
+
+	if button then
+		pulse(button);
+	end;
+end;
+
+-- pack selection
+
+local function selectPack(item, instant)
+	selectedPackId = item.Id;
+
+	local animate = not instant;
+
+	setText(moreInfoName, item.Name, animate);
+	setText(moreInfoPrice, formatPrice(item.Price), animate);
+	setText(moreInfoDescription, item.Description, animate);
+
+	for _, entry in packEntries do
+		local selected = entry.Item.Id == item.Id;
+
+		if entry.Stroke then
+			local goal = {
+				Color = selected and configuration.selectedColor or entry.StrokeColor,
+			};
+
+			if instant then
+				entry.Stroke.Color = goal.Color;
+			else
+				tween(entry.Stroke, configuration.packStrokeDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, goal);
+			end;
+		end;
+	end;
+
+	refreshMoreInfoButton(animate);
+end;
+
+-- building frames
+
+local function applyComingSoon(clone, item)
+	local overlay = clone:FindFirstChild('ComingSoon', true);
+	
+	print(item);
+	
+	if not overlay then return end;
+
+	local comingSoon = item.ComingSoon == true;
+
+	overlay.Visible = comingSoon;
+	overlay.Active = comingSoon; -- sinks clicks so nothing underneath can be pressed
+end;
+
+local function buildPackFrame(item, index)
+	local clone = packTemplate:Clone();
+	local inner = clone:FindFirstChild('PackFrame');
+
+	clone.Name = item.Id;
+	clone.LayoutOrder = index;
+
+	local nameLabel = inner:FindFirstChild('PackName');
+	local priceLabel = inner:FindFirstChild('PackPrice');
+	local descriptionLabel = inner:FindFirstChild('PackDescription');
+	local button = inner:FindFirstChild('TextButton');
+	local stroke = inner:FindFirstChildOfClass('UIStroke');
+	local imageLabel = inner:FindFirstChild('ImageLabel'); -- adjust name if needed
+
+	-- Set the image from the packs table
+	if imageLabel and item.Image and item.Image ~= 0 then
+		imageLabel.Image = 'rbxassetid://' .. item.Image;
+	end
+
+	local labels = {};
+
+	if nameLabel then
+		setText(nameLabel, item.Name, false);
+		table.insert(labels, nameLabel);
+	end;
+
+	if priceLabel then
+		setText(priceLabel, formatPrice(item.Price), false);
+		table.insert(labels, priceLabel);
+	end;
+
+	if descriptionLabel then
+		setText(descriptionLabel, item.Description, false);
+		table.insert(labels, descriptionLabel);
+	end;
+	
+	local comingSoon = item.ComingSoon == true;
+
+	applyComingSoon(clone, item);
+
+	if button then
+		if comingSoon then
+			button.Active = false;
+			button.Interactable = false;
+		else
+			button.Activated:Connect(function()
+				if selectedPackId == item.Id then return end;
+
+				selectPack(item, false);
+			end);
+
+			addButtonFeedback(button, inner, configuration.packHoverScale);
+		end;
+	end;
+
+	getScale(clone);
+	
+	if priceLabel then
+		setText(priceLabel, getPackPriceText(item), false);
+		table.insert(labels, priceLabel);
+	end;
+	
+	clone.Visible = true;
+	clone.Parent = packScroll;
+
+	table.insert(packEntries, {
+		Item = item,
+		Frame = clone,
+		Labels = labels,
+		PriceLabel = priceLabel,
+		Stroke = stroke,
+		StrokeColor = stroke and stroke.Color or Color3.new(),
+	});
+end;
+
+local function buildMapFrame(item, index)
+	local clone = mapTemplate:Clone();
+	local inner = clone:FindFirstChild('MapFrame');
+
+	clone.Name = item.Id;
+	clone.LayoutOrder = index;
+
+	local nameLabel = inner:FindFirstChild('MapName');
+	local descriptionLabel = inner:FindFirstChild('MapDescription');
+	local featuresLabel = inner:FindFirstChild('Features');
+	local alwaysUnlocked = inner:FindFirstChild('AlwaysUnlocked');
+	local purchaseButton = inner:FindFirstChild('Purchase');
+	local refundButton = inner:FindFirstChild('Refund');
+	
+	local imageLabel = inner:FindFirstChild('ImageLabel');
+	local imageId = mapImages[item.Id];
+
+	local entry = {
+		Item = item,
+		Frame = clone,
+		Labels = {},
+		AlwaysUnlocked = alwaysUnlocked,
+		Purchase = purchaseButton,
+		PurchaseLabel = getButtonLabel(purchaseButton),
+		Refund = refundButton,
+		RefundLabel = getButtonLabel(refundButton),
+		Ready = false,
+	};
+	
+	if imageLabel and imageId and imageId ~= 0 then
+		imageLabel.Image = 'rbxassetid://' .. imageId;
+	end;
+
+	if nameLabel then
+		setText(nameLabel, item.Name, false);
+		table.insert(entry.Labels, nameLabel);
+	end;
+
+	if descriptionLabel then
+		setText(descriptionLabel, item.Description, false);
+		table.insert(entry.Labels, descriptionLabel);
+	end;
+
+	if featuresLabel then
+		setText(featuresLabel, buildFeatures(item), false);
+		table.insert(entry.Labels, featuresLabel);
+	end;
+
+	if alwaysUnlocked then
+		registerLabel(alwaysUnlocked);
+		table.insert(entry.Labels, alwaysUnlocked);
+	end;
+
+	local comingSoon = item.ComingSoon == true;
+	
+	applyComingSoon(clone, item);
+	
+	if purchaseButton then
+		if comingSoon then
+			purchaseButton.Interactable = false;
+		else
+			purchaseButton.Activated:Connect(function()
+				purchase(item, purchaseButton, entry.PurchaseLabel);
+			end);
+
+			addButtonFeedback(purchaseButton);
+		end;
+
+		table.insert(entry.Labels, entry.PurchaseLabel);
+	end;
+
+	if refundButton then
+		if comingSoon then
+			refundButton.Interactable = false;
+		else
+			refundButton.Activated:Connect(function()
+				refund(item, refundButton);
+			end);
+
+			addButtonFeedback(refundButton);
+		end;
+
+		table.insert(entry.Labels, entry.RefundLabel);
+	end;
+
+	getScale(clone);
+
+	clone.Visible = true;
+	clone.Parent = mapScroll;
+
+	table.insert(mapEntries, entry);
+
+	refreshMap(entry, false);
+
+	entry.Ready = true;
+end;
+
+-- tabs
+
+local function captureTabState(button)
+	local stroke = button:FindFirstChildOfClass('UIStroke');
+	local label = button:FindFirstChild('TextLabel');
+
+	return {
+		Button = button,
+		Stroke = stroke,
+		Label = label,
+		StrokeColor = stroke and stroke.Color or Color3.new(),
+		BackgroundColor3 = button.BackgroundColor3,
+		BackgroundTransparency = button.BackgroundTransparency,
+		TextColor3 = label and label.TextColor3 or Color3.new(),
+	};
+end;
+
+local function setTabVisual(state, selected, instant)
+	local backgroundColor = selected and configuration.selectedColor or state.BackgroundColor3;
+	local backgroundTransparency = selected and configuration.selectedBackgroundTransparency or state.BackgroundTransparency;
+	local strokeColor = selected and configuration.selectedColor or state.StrokeColor;
+	local textColor = selected and configuration.selectedTextColor or state.TextColor3;
+
+	if instant then
+		state.Button.BackgroundColor3 = backgroundColor;
+		state.Button.BackgroundTransparency = backgroundTransparency;
+
+		if state.Stroke then
+			state.Stroke.Color = strokeColor;
+		end;
+
+		if state.Label then
+			state.Label.TextColor3 = textColor;
+		end;
+
+		return;
+	end;
+
+	local style = Enum.EasingStyle.Quad;
+	local direction = Enum.EasingDirection.Out;
+
+	tween(state.Button, configuration.tabColorDuration, style, direction, {
+		BackgroundColor3 = backgroundColor,
+		BackgroundTransparency = backgroundTransparency,
+	});
+
+	if state.Stroke then
+		tween(state.Stroke, configuration.tabColorDuration, style, direction, {
+			Color = strokeColor,
+		});
+	end;
+
+	if state.Label then
+		tween(state.Label, configuration.tabColorDuration, style, direction, {
+			TextColor3 = textColor,
+		});
+	end;
+end;
+
+local function playTabIntro(tabName, delay)
+	introRun += 1;
+
+	local run = introRun;
+	local isPacks = tabName == 'Packs';
+	local frame = isPacks and packFrame or mapsFrame;
+	local restPosition = isPacks and packRestPosition or mapsRestPosition;
+	local entries = isPacks and packEntries or mapEntries;
+
+	frame.Position = restPosition + configuration.tabSlideOffset;
+
+	for _, entry in entries do
+		getScale(entry.Frame).Scale = configuration.popStartScale;
+
+		for _, label in entry.Labels do
+			clearLabel(label);
+		end;
+	end;
+
+	if isPacks then
+		for _, label in moreInfoLabels do
+			clearLabel(label);
+		end;
+	end;
+
+	local stagger = math.min(configuration.entryStagger, configuration.maxStaggerTotal / math.max(#entries, 1));
+
+	task.delay(delay, function()
+		if run ~= introRun then return end;
+
+		tween(frame, configuration.tabSlideDuration, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, {
+			Position = restPosition,
+		});
+
+		for index, entry in entries do
+			task.delay((index - 1) * stagger, function()
+				if run ~= introRun then return end;
+
+				tween(getScale(entry.Frame), configuration.popDuration, Enum.EasingStyle.Back, Enum.EasingDirection.Out, {
+					Scale = 1,
+				});
+
+				for _, label in entry.Labels do
+					replayText(label);
+				end;
+			end);
+		end;
+
+		if isPacks then
+			task.delay(configuration.moreInfoDelay, function()
+				if run ~= introRun then return end;
+
+				for _, label in moreInfoLabels do
+					replayText(label);
+				end;
+			end);
+		end;
+	end);
+end;
+
+local function selectTab(tabName, instant)
+	if currentTab == tabName then return end;
+
+	currentTab = tabName;
+
+	local showPacks = tabName == 'Packs';
+
+	setTabVisual(tabStates.Packs, showPacks, instant);
+	setTabVisual(tabStates.Maps, not showPacks, instant);
+
+	packFrame.Visible = showPacks;
+	mapsFrame.Visible = not showPacks;
+
+	if not instant then
+		playTabIntro(tabName, 0);
+	end;
+end;
+
+-- setup
+
+moreInfoPurchaseLabel = getButtonLabel(moreInfoPurchaseButton);
+moreInfoRefundLabel = getButtonLabel(moreInfoRefundButton);
+
+if moreInfoPurchaseLabel then
+	table.insert(moreInfoLabels, moreInfoPurchaseLabel);
+end;
+
+if moreInfoRefundLabel then
+	table.insert(moreInfoLabels, moreInfoRefundLabel);
+end;
+
+tabStates.Packs = captureTabState(packsTabButton);
+tabStates.Maps = captureTabState(mapsTabButton);
+
+for _, item in packs do
+	if item.Price <= 0 and not item.ComingSoon and player:GetAttribute(configuration.ownedPrefix .. item.Id) == nil then
+		player:SetAttribute(configuration.ownedPrefix .. item.Id, true);
+	end;
+end;
+
+for _, item in maps do
+	if item.Price <= 0 and not item.ComingSoon and player:GetAttribute(configuration.ownedPrefix .. item.Id) == nil then
+		player:SetAttribute(configuration.ownedPrefix .. item.Id, true);
+	end;
+end;
+
+for index, item in packs do
+	buildPackFrame(item, index);
+end;
+
+for _, item in packs do
+	player:GetAttributeChangedSignal(configuration.ownedPrefix .. item.Id):Connect(function()
+		refreshPackPrices(true);
+	end);
+end;
+
+for index, item in maps do
+	buildMapFrame(item, index);
+end;
+
+addButtonFeedback(moreInfoPurchaseButton);
+addButtonFeedback(moreInfoRefundButton);
+addButtonFeedback(packsTabButton);
+addButtonFeedback(mapsTabButton);
+
+moreInfoPurchaseButton.Activated:Connect(function()
+	local item = getSelectedPack();
+
+	if not item then return end;
+
+	purchase(item, moreInfoPurchaseButton, moreInfoPurchaseLabel);
+end);
+
+moreInfoRefundButton.Activated:Connect(function()
+	local item = getSelectedPack();
+
+	if not item then return end;
+
+	refund(item, moreInfoRefundButton);
+end);
+
+packsTabButton.Activated:Connect(function()
+	selectTab('Packs', false);
+end);
+
+mapsTabButton.Activated:Connect(function()
+	selectTab('Maps', false);
+end);
+
+openShopEvent.Event:Connect(function()
+	playTabIntro(currentTab, configuration.openIntroDelay);
+end);
+
+player:GetAttributeChangedSignal(configuration.pointsAttributeName):Connect(updatePoints);
+
+selectPack(packs[1], true);
+selectTab(configuration.defaultTab, true);
+moreInfoReady = true;
