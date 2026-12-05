@@ -1,0 +1,172 @@
+local SoundService = {};
+
+local soundService = game:GetService('SoundService');
+local debris = game:GetService('Debris');
+
+local random = Random.new();
+local soundsFolder = script:WaitForChild('Sounds');
+
+local activeSounds = 0;
+
+local configuration = {
+	maxActiveSounds = 24,
+	volume = 1,
+	rollOffMinDistance = 20,
+	rollOffMaxDistance = 400,
+	rollOffMode = Enum.RollOffMode.InverseTapered,
+	fallbackLifetime = 10,
+	lifetimePadding = 1,
+	pitchMin = 0.92,
+	pitchMax = 1.08,
+};
+
+function SoundService.GetCategoryFolder(partCategory)
+	if not partCategory then return nil end;
+
+	return soundsFolder:FindFirstChild(partCategory);
+end;
+
+function SoundService.GetSound(partCategory)
+	local categoryFolder = SoundService.GetCategoryFolder(partCategory);
+
+	if not categoryFolder then return nil end;
+
+	local sounds = categoryFolder:GetChildren();
+
+	if #sounds == 0 then return nil end;
+
+	return sounds[random:NextInteger(1, #sounds)];
+end;
+
+local function createEmitter(position)
+	local emitter = Instance.new('Part');
+
+	emitter.Name = 'SoundEmitter';
+	emitter.Size = Vector3.one * 0.1;
+	emitter.Transparency = 1;
+	emitter.Anchored = true;
+	emitter.CanCollide = false;
+	emitter.CanQuery = false;
+	emitter.CanTouch = false;
+	emitter.CastShadow = false;
+	emitter.Position = position;
+	emitter.Parent = workspace;
+
+	return emitter;
+end;
+
+local function resolveSoundGroup(soundGroupName)
+	if typeof(soundGroupName) ~= 'string' then return nil end;
+
+	return soundService:FindFirstChild('Master'):FindFirstChild(soundGroupName);
+end;
+
+function SoundService.PlaySoundAtPosition(partCategory, position, soundGroupName)
+	if not partCategory or typeof(position) ~= 'Vector3' then return nil end;
+	if activeSounds >= configuration.maxActiveSounds then return nil end;
+
+	local sound = SoundService.GetSound(partCategory);
+
+	if not sound then return nil end;
+
+	local emitter = createEmitter(position);
+	local clone = sound:Clone();
+
+	clone.Volume = configuration.volume;
+	clone.PlaybackSpeed = random:NextNumber(configuration.pitchMin, configuration.pitchMax);
+	clone.RollOffMode = configuration.rollOffMode;
+	clone.RollOffMinDistance = configuration.rollOffMinDistance;
+	clone.RollOffMaxDistance = configuration.rollOffMaxDistance;
+	clone.Looped = false;
+
+	local soundGroup = resolveSoundGroup(soundGroupName);
+
+	if soundGroup then
+		clone.SoundGroup = soundGroup;
+	end;
+
+	clone.Parent = emitter;
+
+	activeSounds += 1;
+
+	emitter.Destroying:Once(function()
+		activeSounds -= 1;
+	end);
+
+	clone.Ended:Once(function()
+		emitter:Destroy();
+	end);
+
+	local lifetime = clone.TimeLength > 0 and clone.TimeLength + configuration.lifetimePadding or configuration.fallbackLifetime;
+
+	debris:AddItem(emitter, lifetime);
+
+	clone:Play();
+
+	return clone;
+end;
+
+function SoundService.PlaySound(partCategory, parent, soundGroupName)
+	if not partCategory then return nil end;
+
+	local sound = SoundService.GetSound(partCategory);
+
+	if not sound then return nil end;
+
+	local clone = sound:Clone();
+
+	clone.Volume = configuration.volume;
+
+	local soundGroup = resolveSoundGroup(soundGroupName);
+
+	if soundGroup then
+		clone.SoundGroup = soundGroup;
+	end;
+
+	clone.Parent = parent;
+	clone:Play();
+
+	clone.Ended:Once(function()
+		clone:Destroy();
+	end);
+
+	return clone;
+end;
+
+function SoundService.GetSoundByName(partCategory, soundName)
+	local categoryFolder = SoundService.GetCategoryFolder(partCategory);
+
+	if not categoryFolder or not soundName then return nil end;
+
+	return categoryFolder:FindFirstChild(soundName);
+end;
+
+function SoundService.PlaySoundByName(partCategory, soundName, parent, soundGroupName, volume)
+	local sound = SoundService.GetSoundByName(partCategory, soundName);
+
+	if not sound then return nil end;
+
+	local clone = sound:Clone();
+
+	-- explicit volume wins, otherwise keep the volume set on the sound in Studio
+	if volume then
+		clone.Volume = volume;
+	end;
+
+	local soundGroup = resolveSoundGroup(soundGroupName);
+
+	if soundGroup then
+		clone.SoundGroup = soundGroup;
+	end;
+
+	clone.Parent = parent;
+	clone:Play();
+
+	clone.Ended:Once(function()
+		clone:Destroy();
+	end);
+
+	return clone;
+end;
+
+return SoundService;
