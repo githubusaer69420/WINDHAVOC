@@ -1,0 +1,460 @@
+local DebrisService = {};
+
+local debris = game:GetService('Debris');
+local players = game:GetService('Players');
+
+local random = Random.new();
+
+local windProvider = nil;
+local players = game:GetService('Players');
+
+DebrisService.configuration = {
+	allowDebugPrints = true,
+	shardMinShrink = 0.7,
+	shardMaxShrink = 0.95,
+	shardVelocitySpread = 120,
+	shardDepthSpread = 15,
+	shardSpin = 20,
+	shardTilt = 15,
+	minShardSize = 0.05,
+	pushDuration = 0.2,
+	qualityAttribute = 'ShardQuality',
+	cleanupAttribute = 'DebrisCleanup',
+	defaultQuality = 'Medium',
+	defaultCleanup = 'Normal',
+	shardQualityPresets = {
+		Low = {
+			Grid = 1,
+		},
+		Medium = {
+			Grid = 2,
+		},
+		High = {
+			Grid = 3,
+		},
+	},
+	cleanupPresets = {
+		Fast = {
+			ShardLifetime = 4,
+			DebrisLifetime = 30,
+		},
+		Normal = {
+			ShardLifetime = 10,
+			DebrisLifetime = 120,
+		},
+		Slow = {
+			ShardLifetime = 25,
+			DebrisLifetime = 300,
+		},
+	},
+	chunkCategories = {
+		Walls = true,
+		Roof = true,
+	},
+	chunkMinSize = 6,
+	chunkTargetSize = 4,
+	chunkShrink = 0.97,
+	chunkVelocityScale = 0.45,
+	chunkMaxPerAxis = 4,
+	chunkLifetime = 10,
+	qualityMaxChunks = {
+		Low = 4,
+		Medium = 8,
+		High = 16,
+	},
+	cleanupMultiplier = {
+		Fast = 0.5,
+		Normal = 1,
+		Slow = 2,
+	},
+	pointsAttributeName = 'DestructionPoints',
+	sessionPartsAttributeName = 'SessionParts',
+	sessionPointsAttributeName = 'SessionPoints',
+	pointsPerPart = 0.5,
+};
+
+local function debugPrint(...)
+	if not DebrisService.configuration.allowDebugPrints then return end;
+
+	local arguments = table.pack(...);
+
+	for i = 1, arguments.n do
+		arguments[i] = tostring(arguments[i]);
+	end;
+
+	print('Debris Service DEBUG PRINT: ' .. table.concat(arguments, ' '));
+end;
+
+local function getSetting(attributeName, presets, defaultName)
+	local player = players.LocalPlayer;
+	local selected = player and player:GetAttribute(attributeName);
+
+	if selected and presets[selected] then
+		return presets[selected];
+	end;
+
+	return presets[defaultName];
+end;
+
+local function getQualityPreset()
+	local configuration = DebrisService.configuration;
+
+	return getSetting(configuration.qualityAttribute, configuration.shardQualityPresets, configuration.defaultQuality);
+end;
+
+local function getCleanupPreset()
+	local configuration = DebrisService.configuration;
+
+	return getSetting(configuration.cleanupAttribute, configuration.cleanupPresets, configuration.defaultCleanup);
+end;
+
+local function getDebrisFolder()
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	if not currentMap then
+		return workspace;
+	end;
+
+	local folder = currentMap:FindFirstChild('Debris');
+
+	if not folder then
+		folder = Instance.new('Folder');
+		folder.Name = 'Debris';
+		folder.Parent = currentMap;
+	end;
+
+	return folder;
+end;
+
+local function scheduleCleanup(instance, lifetime)
+	if lifetime == nil or lifetime == math.huge then return end;
+
+	task.delay(lifetime, function()
+		if instance and instance.Parent then
+			instance:Destroy();
+		end;
+	end);
+end;
+
+function DebrisService.SetWindProvider(provider)
+	windProvider = provider;
+end;
+
+local function getWindVelocity(position)
+	if not windProvider then
+		return Vector3.zero;
+	end;
+
+	local velocity = windProvider(position);
+
+	if typeof(velocity) ~= 'Vector3' then
+		return Vector3.zero;
+	end;
+
+	return velocity;
+end;
+
+local function launchShard(shard, velocityScale)
+	local configuration = DebrisService.configuration;
+	local scale = velocityScale or 1;
+	local wind = getWindVelocity(shard.Position);
+
+	local bodyVelocity = Instance.new('BodyVelocity');
+
+	bodyVelocity.MaxForce = Vector3.one * math.huge;
+	bodyVelocity.Velocity = Vector3.new(
+		wind.X + random:NextNumber(-configuration.shardVelocitySpread, configuration.shardVelocitySpread) * scale,
+		wind.Y + random:NextNumber(-configuration.shardVelocitySpread, configuration.shardVelocitySpread) * scale,
+		wind.Z + random:NextNumber(-configuration.shardDepthSpread, configuration.shardDepthSpread) * scale
+	);
+
+	debris:AddItem(bodyVelocity, configuration.pushDuration);
+	scheduleCleanup(bodyVelocity, configuration.pushDuration);
+
+	bodyVelocity.Parent = shard;
+
+	shard.AssemblyAngularVelocity = Vector3.new(
+		random:NextNumber(-configuration.shardSpin, configuration.shardSpin),
+		random:NextNumber(-configuration.shardSpin, configuration.shardSpin),
+		random:NextNumber(-configuration.shardSpin, configuration.shardSpin)
+	) * scale;
+end;
+
+local function shatterGlass(glassPart)
+	local configuration = DebrisService.configuration;
+	local quality = getQualityPreset();
+	local cleanup = getCleanupPreset();
+	local grid = quality.Grid;
+
+	local size = glassPart.Size;
+	local originCFrame = glassPart.CFrame;
+	local axes = {'X', 'Y', 'Z'};
+
+	local axisVectors = {
+		X = originCFrame.XVector,
+		Y = originCFrame.YVector,
+		Z = originCFrame.ZVector,
+	};
+
+	local thinAxis = 'X';
+
+	for _, axis in axes do
+		if size[axis] < size[thinAxis] then
+			thinAxis = axis;
+		end;
+	end;
+
+	local flatAxes = {};
+
+	for _, axis in axes do
+		if axis ~= thinAxis then
+			table.insert(flatAxes, axis);
+		end;
+	end;
+
+	local axisA = flatAxes[1];
+	local axisB = flatAxes[2];
+
+	local lengthA = size[axisA];
+	local lengthB = size[axisB];
+	local cellA = lengthA / grid;
+	local cellB = lengthB / grid;
+
+	local baseCFrame = CFrame.fromMatrix(originCFrame.Position, axisVectors[thinAxis], axisVectors[axisA]);
+
+	local shardCount = 0;
+
+	for row = 1, grid do
+		for column = 1, grid do
+			local offsetA = (row - 0.5) * cellA - lengthA / 2;
+			local offsetB = (column - 0.5) * cellB - lengthB / 2;
+			local shrink = random:NextNumber(configuration.shardMinShrink, configuration.shardMaxShrink);
+
+			local wedgeSize = Vector3.new(
+				math.max(size[thinAxis], configuration.minShardSize),
+				math.max(cellA * shrink, configuration.minShardSize),
+				math.max(cellB * shrink, configuration.minShardSize)
+			);
+
+			local cellCFrame = baseCFrame * CFrame.new(0, offsetA, offsetB);
+
+			local shardCFrames = {
+				cellCFrame,
+				cellCFrame * CFrame.Angles(math.pi, 0, 0),
+			};
+
+			for _, shardCFrame in shardCFrames do
+				local shard = Instance.new('WedgePart');
+
+				shard.Size = wedgeSize;
+				shard.Material = glassPart.Material;
+				shard.Color = glassPart.Color;
+				shard.Transparency = glassPart.Transparency;
+				shard.Reflectance = glassPart.Reflectance;
+				shard.Anchored = false;
+				shard.CanCollide = true;
+				shard.CFrame = shardCFrame
+					* CFrame.Angles(
+						math.rad(random:NextNumber(-configuration.shardTilt, configuration.shardTilt)),
+						math.rad(random:NextNumber(-configuration.shardTilt, configuration.shardTilt)),
+						math.rad(random:NextNumber(-configuration.shardTilt, configuration.shardTilt))
+					);
+
+				shard.Parent = getDebrisFolder();
+
+				scheduleCleanup(shard, cleanup.ShardLifetime);
+
+				launchShard(shard);
+
+				shardCount += 1;
+			end;
+		end;
+	end;
+
+	debugPrint('shattered', glassPart.Name, 'into', shardCount, 'wedge shards');
+
+	glassPart:Destroy();
+end;
+
+local function getSettingValue(attributeName, fallback)
+	local player = players.LocalPlayer;
+
+	if not player then
+		return fallback;
+	end;
+
+	return player:GetAttribute(attributeName) or fallback;
+end;
+
+local function getChunkCounts(size, maxChunks)
+	local configuration = DebrisService.configuration;
+	local counts = {};
+
+	for _, axis in {'X', 'Y', 'Z'} do
+		counts[axis] = math.clamp(math.floor(size[axis] / configuration.chunkTargetSize + 0.5), 1, configuration.chunkMaxPerAxis);
+	end;
+
+	while counts.X * counts.Y * counts.Z > maxChunks do
+		local largestAxis = 'X';
+
+		for _, axis in {'Y', 'Z'} do
+			if counts[axis] > counts[largestAxis] then
+				largestAxis = axis;
+			end;
+		end;
+
+		counts[largestAxis] -= 1;
+	end;
+
+	return counts;
+end;
+
+local function shatterIntoChunks(physicalPart)
+	local configuration = DebrisService.configuration;
+	local size = physicalPart.Size;
+	local quality = getSettingValue('ShardQuality', 'Medium');
+	local cleanup = getSettingValue('DebrisCleanup', 'Normal');
+	local maxChunks = configuration.qualityMaxChunks[quality] or configuration.qualityMaxChunks.Medium;
+	local lifetimeMultiplier = configuration.cleanupMultiplier[cleanup] or 1;
+	local counts = getChunkCounts(size, maxChunks);
+
+	if counts.X * counts.Y * counts.Z <= 1 then
+		return false;
+	end;
+
+	local chunkSize = Vector3.new(size.X / counts.X, size.Y / counts.Y, size.Z / counts.Z);
+	local visualSize = chunkSize * configuration.chunkShrink;
+	local origin = physicalPart.CFrame;
+	local folder = getDebrisFolder();
+	local lifetime = configuration.chunkLifetime * lifetimeMultiplier;
+	local chunkCount = 0;
+
+	for x = 1, counts.X do
+		for y = 1, counts.Y do
+			for z = 1, counts.Z do
+				local offset = Vector3.new(
+					(x - 0.5) * chunkSize.X,
+					(y - 0.5) * chunkSize.Y,
+					(z - 0.5) * chunkSize.Z
+				) - size / 2;
+
+				local chunk = Instance.new('Part');
+
+				chunk.Name = 'Chunk';
+				chunk.Size = visualSize;
+				chunk.Material = physicalPart.Material;
+				chunk.Color = physicalPart.Color;
+				chunk.Transparency = physicalPart.Transparency;
+				chunk.Reflectance = physicalPart.Reflectance;
+				chunk.Anchored = false;
+				chunk.CanCollide = true;
+				chunk.CFrame = origin * CFrame.new(offset) * CFrame.Angles(
+					math.rad(random:NextNumber(-configuration.shardTilt, configuration.shardTilt)),
+					math.rad(random:NextNumber(-configuration.shardTilt, configuration.shardTilt)),
+					math.rad(random:NextNumber(-configuration.shardTilt, configuration.shardTilt))
+				);
+
+				chunk.Parent = folder;
+
+				scheduleCleanup(chunk, lifetime);
+
+				launchShard(chunk, configuration.chunkVelocityScale);
+
+				chunkCount += 1;
+			end;
+		end;
+	end;
+
+	debugPrint('split', physicalPart.Name, 'into', chunkCount, 'chunks');
+
+	physicalPart:Destroy();
+
+	return true;
+end;
+
+local function shouldChunk(physicalPart)
+	local configuration = DebrisService.configuration;
+
+	if physicalPart.ClassName ~= 'Part' then return false end;
+
+	local category = physicalPart.Parent and physicalPart.Parent.Name;
+
+	if not category or not configuration.chunkCategories[category] then return false end;
+
+	local size = physicalPart.Size;
+
+	return math.max(size.X, size.Y, size.Z) >= configuration.chunkMinSize;
+end;
+
+function DebrisService.RunVelocity(physicalPart)
+	if not physicalPart then return end;
+
+	local wind = getWindVelocity(physicalPart.Position);
+
+	local bodyVelocity = Instance.new('BodyVelocity');
+
+	bodyVelocity.MaxForce = Vector3.one * math.huge;
+	bodyVelocity.Velocity = wind;
+
+	debris:AddItem(bodyVelocity, DebrisService.configuration.pushDuration);
+
+	bodyVelocity.Parent = physicalPart;
+end;
+
+local function awardDestructionPoints()
+	local player = players.LocalPlayer;
+
+	if not player then return end;
+
+	local configuration = DebrisService.configuration;
+	local points = configuration.pointsPerPart;
+
+	player:SetAttribute(configuration.sessionPartsAttributeName, (player:GetAttribute(configuration.sessionPartsAttributeName) or 0) + 1);
+	player:SetAttribute(configuration.sessionPointsAttributeName, (player:GetAttribute(configuration.sessionPointsAttributeName) or 0) + points);
+	player:SetAttribute(configuration.pointsAttributeName, (player:GetAttribute(configuration.pointsAttributeName) or 0) + points);
+end;
+
+function DebrisService.DestroyPart(physicalPart)
+	if not physicalPart then return end;
+	if physicalPart:IsA('Model') then return end;
+
+	awardDestructionPoints();
+
+	if physicalPart.Material == Enum.Material.Glass then
+		debugPrint('running glass shatter on ' .. physicalPart.Name);
+
+		shatterGlass(physicalPart);
+
+		return;
+	end;
+
+	if shouldChunk(physicalPart) and shatterIntoChunks(physicalPart) then
+		return;
+	end;
+
+	debugPrint('running debris activation on ' .. physicalPart.Name);
+
+	physicalPart.Archivable = true;
+
+	local debrisPart = physicalPart:Clone();
+
+	for _, descendant in debrisPart:GetDescendants() do
+		if descendant:IsA('JointInstance') or descendant:IsA('WeldConstraint') or descendant:IsA('Constraint') then
+			descendant:Destroy();
+		end;
+	end;
+
+	debrisPart.Anchored = false;
+	debrisPart.CFrame = physicalPart.CFrame;
+	debrisPart.Parent = getDebrisFolder();
+
+	physicalPart:Destroy();
+
+	scheduleCleanup(debrisPart, getCleanupPreset().DebrisLifetime);
+
+	DebrisService.RunVelocity(debrisPart);
+
+	return debrisPart;
+end;
+
+return DebrisService;
