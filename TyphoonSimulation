@@ -1,0 +1,988 @@
+local TyphoonSimulation = {};
+
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local tweenService = game:GetService('TweenService');
+local lighting = game:GetService('Lighting');
+local soundService = game:GetService('SoundService');
+
+local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
+local DebrisService = require(replicatedStorage:WaitForChild('DebrisService'));
+
+local terrain = workspace:WaitForChild('Terrain');
+local effectsFolder = workspace:WaitForChild('Effects');
+
+local configuration = {
+	duration = 90,
+	tickRate = 0.1,
+	baseDamage = 4,
+	damageExponent = 1,
+	minExcess = 0.03,
+	maxExcess = 3,
+	hitChanceBase = 0.03,
+	hitChanceSlope = 0.25,
+	startDelay = 15,
+	frontSpread = 40,
+	allowDebugPrints = true,
+	statusInterval = 5,
+	mphPerWind = 160,
+	kphPerMph = 1.60934,
+	minWind = 0.05,
+	windBaseSpeed = 150,
+	windSpeedScale = 450,
+	windLiftRatio = 0.2,
+	settleChecks = 3,
+	settleInterval = 0.5,
+	settleMaxAttempts = 40,
+	defaultCategory = 'TD',
+	windReportSmoothing = 3,
+	weakStructureChance = 0.25,
+	hardenedChance = 0.1,
+	hardenedStrengthMin = 1.15,
+	hardenedStrengthMax = 1.3,
+	hardenedMinIntensity = 0.85,
+	categoryDamageScale = {
+		TD = 0.6,
+		TS = 0.8,
+		CAT1 = 0.9,
+		CAT2 = 1,
+		CAT3 = 1.1,
+		CAT4 = 1.25,
+		CAT5 = 1.4,
+	},
+	weakStrengthMin = 0.55,
+	weakStrengthMax = 0.8,
+	sturdyStrengthMin = 0.95,
+	sturdyStrengthMax = 1.2,
+	partThresholdVariance = 0.15,
+	cloudStormCover = 0.95,
+	cloudStormDensity = 0.8,
+	cloudStormColor = Color3.fromRGB(70, 74, 82),
+	cloudNormalCover = 0.45,
+	cloudNormalDensity = 0.5,
+	cloudNormalColor = Color3.fromRGB(255, 255, 255),
+	cloudInDuration = 15,
+	cloudOutDuration = 12,
+	cloudLeadTime = 10,
+	cloudInEasingStyle = Enum.EasingStyle.Quad,
+	cloudInEasingDirection = Enum.EasingDirection.Out,
+	cloudOutEasingStyle = Enum.EasingStyle.Quad,
+	cloudOutEasingDirection = Enum.EasingDirection.Out,
+	windEffectHiddenTransparency = 1,
+	windEffectPeakTransparency = 0.3,
+	windEffectDelay = 15,
+	windEffectFadeInDuration = 20,
+	windEffectOutDuration = 6,
+	windEffectWindDownBlend = 0.5,
+	windDownStart = 0.7,
+	localTurbulenceAmount = 0.1,
+	stormTurbulenceAmount = 0.05,
+	gustMin = 0.03,
+	gustMax = 0.08,
+	shelterMin = 0.85,
+	shelterMax = 1,
+	fogClearEnd = 10000,
+	fogStormEnd = 500,
+	fogFullWind = 1,
+	fogEaseSpeed = 0.6,
+	fogEaseOutSpeed = 2,
+	fogOutDuration = 10,
+	fogOutEasingStyle = Enum.EasingStyle.Quad,
+	fogOutEasingDirection = Enum.EasingDirection.Out,
+	windGroupName = 'Wind',
+	rainGroupName = 'Rain',
+	windMinVolume = 0.02,
+	windMaxVolume = 1,
+	rainMinVolume = 0.02,
+	rainMaxVolume = 0.75,
+	rainDelay = 13,
+	frontSpreadRatio = 0.44,
+	numericDurationMin = 60,
+	numericDurationMax = 120,
+	categoryDuration = {
+		TD = 60,
+		TS = 70,
+		CAT1 = 80,
+		CAT2 = 90,
+		CAT3 = 100,
+		CAT4 = 110,
+		CAT5 = 120,
+	},
+	phaseSchedule = {
+		{ Phase = 'Outer Rainbands Arriving', EndsAt = 0.2 },
+		{ Phase = 'Typhoon Intensification', EndsAt = 0.25 },
+		{ Phase = 'Typhoon Peak', EndsAt = 0.72 },
+		{ Phase = 'Typhoon Weakening', EndsAt = 0.86 },
+		{ Phase = 'Winds Subsiding', EndsAt = 0.9 },
+	},
+	rainRampDuration = 8,
+	audioFullWind = 1,
+	audioEaseSpeed = 1.5,
+	audioOutDuration = 6,
+	categoryPeakKph = {
+		TD = 62,
+		TS = 118,
+		CAT1 = 153,
+		CAT2 = 177,
+		CAT3 = 208,
+		CAT4 = 251,
+		CAT5 = 280,
+	},
+	vulnerability = {
+		Roof = 2.2,
+		Walls = 1.4,
+		Windows = 2.4,
+		Doors = 2,
+		Decorations = 3.2,
+		Glass = 5,
+	},
+	failureThresholdMph = {
+		Roof = 100,
+		Walls = 120,
+		Windows = 85,
+		Doors = 90,
+		Decorations = 45,
+		Glass = 70,
+		Wires = 60,
+	},
+};
+
+TyphoonSimulation.configuration = configuration;
+
+local failureThreshold = {};
+
+for category, mph in configuration.failureThresholdMph do
+	failureThreshold[category] = mph / configuration.mphPerWind;
+end;
+
+local function debugPrint(...)
+	if not configuration.allowDebugPrints then return end;
+
+	local arguments = table.pack(...);
+
+	for i = 1, arguments.n do
+		arguments[i] = tostring(arguments[i]);
+	end;
+
+	print('Typhoon Simulation DEBUG PRINT: ' .. table.concat(arguments, ' '));
+end;
+
+local function getCategory(part)
+	if part.Material == Enum.Material.Glass then
+		return 'Glass';
+	end;
+
+	return part.Parent.Name;
+end;
+
+local running = false;
+local stopRequested = false;
+local initialized = false;
+local stormDuration = configuration.duration;
+local stormFrontSpread = configuration.frontSpread;
+local currentPhase = 'Idle';
+local phaseRun = 0;
+
+local function setPhase(name)
+	if currentPhase == name then return end;
+
+	currentPhase = name;
+
+	debugPrint('phase changed to', name);
+end;
+
+local function getStormPhase(elapsed)
+	if elapsed < configuration.rainDelay then
+		return 'Typhoon Formation';
+	end;
+
+	local progress = math.clamp(elapsed / stormDuration, 0, 1);
+
+	for _, entry in configuration.phaseSchedule do
+		if progress < entry.EndsAt then
+			return entry.Phase;
+		end;
+	end;
+
+	return configuration.phaseSchedule[#configuration.phaseSchedule].Phase;
+end;
+
+local sortedStructures = {};
+
+local intensityScale = 1;
+local damageScale = 1;
+local reportedWind = 0;
+
+local cloudsObject = nil;
+local cloudsActive = false;
+local activeTween = nil;
+local restState = nil;
+
+local windEffectEmitters = {};
+local windEffectsActive = false;
+local windEffectRun = 0;
+local windEffectTransparency = configuration.windEffectHiddenTransparency;
+local windEffectFadeIn = nil;
+local windEffectFadeInComplete = false;
+
+local fogTween = nil;
+
+local windSound = script:WaitForChild('wind_loop');
+local rainSound = script:WaitForChild('rain_loop');
+
+local audioIntensity = 0;
+local rainStarted = false;
+local rainStartTime = 0;
+local rainRamp = 0;
+
+local windEffectValue = Instance.new('NumberValue');
+
+windEffectValue.Value = configuration.windEffectHiddenTransparency;
+
+local function resolveIntensityScale(intensity)
+	local peakKph = nil;
+
+	if typeof(intensity) == 'number' then
+		peakKph = math.max(intensity, 0);
+	else
+		peakKph = configuration.categoryPeakKph[intensity] or configuration.categoryPeakKph[configuration.defaultCategory];
+	end;
+
+	return peakKph / (configuration.mphPerWind * configuration.kphPerMph);
+end;
+
+local function rollStructureStrength()
+	if intensityScale >= configuration.hardenedMinIntensity and math.random() < configuration.hardenedChance then
+		return configuration.hardenedStrengthMin + math.random() * (configuration.hardenedStrengthMax - configuration.hardenedStrengthMin);
+	end;
+
+	if math.random() < configuration.weakStructureChance then
+		return configuration.weakStrengthMin + math.random() * (configuration.weakStrengthMax - configuration.weakStrengthMin);
+	end;
+
+	return configuration.sturdyStrengthMin + math.random() * (configuration.sturdyStrengthMax - configuration.sturdyStrengthMin);
+end;
+
+local function prepareLoop(sound, groupName)
+	sound.Looped = true;
+	sound.Volume = 0;
+
+	local master = soundService:FindFirstChild('Master');
+	local group = master and master:FindFirstChild(groupName, true)
+		or soundService:FindFirstChild(groupName, true);
+
+	if group and group:IsA('SoundGroup') then
+		sound.SoundGroup = group;
+	else
+		warn('TyphoonSimulation: sound group not found for', sound.Name, groupName);
+	end;
+
+	sound.Parent = soundService;
+end;
+
+local function startAudio()
+	audioIntensity = 0;
+	rainStarted = false;
+	rainRamp = 0;
+	rainStartTime = os.clock() + configuration.rainDelay;
+
+	windSound.Volume = configuration.windMinVolume;
+	windSound:Play();
+
+	debugPrint('wind loop started, rain loop starts in', configuration.rainDelay, 'seconds');
+end;
+
+local function updateAudio(wind, deltaTime)
+	local target = math.clamp(wind / configuration.audioFullWind, 0, 1);
+	local alpha = 1 - math.exp(-configuration.audioEaseSpeed * deltaTime);
+
+	audioIntensity = audioIntensity + (target - audioIntensity) * alpha;
+
+	windSound.Volume = configuration.windMinVolume
+		+ (configuration.windMaxVolume - configuration.windMinVolume) * audioIntensity;
+
+	if not rainStarted and os.clock() >= rainStartTime then
+		rainStarted = true;
+
+		rainSound.Volume = configuration.rainMinVolume;
+		rainSound:Play();
+
+		debugPrint('rain loop started');
+	end;
+
+	if rainStarted then
+		rainRamp = math.min(rainRamp + deltaTime / configuration.rainRampDuration, 1);
+
+		rainSound.Volume = configuration.rainMinVolume
+			+ (configuration.rainMaxVolume - configuration.rainMinVolume) * audioIntensity * rainRamp;
+	end;
+end;
+
+local function fadeOutSound(sound)
+	if not sound.IsPlaying then return end;
+
+	local fade = tweenService:Create(
+		sound,
+		TweenInfo.new(configuration.audioOutDuration, Enum.EasingStyle.Linear),
+		{
+			Volume = 0,
+		}
+	);
+
+	fade:Play();
+	fade.Completed:Wait();
+
+	sound:Stop();
+end;
+
+local function stopAudio()
+	task.spawn(fadeOutSound, windSound);
+	task.spawn(fadeOutSound, rainSound);
+
+	debugPrint('audio fading out');
+end;
+
+local function applyWindEffectTransparency(value)
+	windEffectTransparency = value;
+
+	local sequence = NumberSequence.new(value);
+
+	for _, emitter in windEffectEmitters do
+		emitter.Transparency = sequence;
+	end;
+end;
+
+local function setWindEffectsEnabled(enabled)
+	for _, emitter in windEffectEmitters do
+		emitter.Enabled = enabled;
+	end;
+end;
+
+local function updateWindEffectForStorm(peakWind, elapsed)
+	if not windEffectFadeInComplete then return end;
+	if not windEffectsActive then return end;
+
+	local windIntensity = math.clamp(peakWind / configuration.fogFullWind, 0, 1);
+	local stormProgress = math.clamp(elapsed / stormDuration, 0, 1);
+	local windDownProgress = math.clamp(
+		(stormProgress - configuration.windDownStart) / (1 - configuration.windDownStart),
+		0,
+		1
+	);
+
+	local windDownIntensity = windIntensity * (1 - windDownProgress * configuration.windEffectWindDownBlend);
+
+	local target = configuration.windEffectHiddenTransparency
+		+ (configuration.windEffectPeakTransparency - configuration.windEffectHiddenTransparency) * windDownIntensity;
+
+	local alpha = 1 - math.exp(-0.8 * configuration.tickRate * 10);
+	local current = windEffectTransparency;
+
+	applyWindEffectTransparency(current + (target - current) * alpha);
+end;
+
+local function startWindEffects()
+	if windEffectsActive then return end;
+
+	windEffectsActive = true;
+	windEffectRun += 1;
+
+	local run = windEffectRun;
+
+	windEffectValue.Value = configuration.windEffectHiddenTransparency;
+
+	setWindEffectsEnabled(true);
+
+	debugPrint('wind effects enabled');
+
+	task.delay(configuration.windEffectDelay, function()
+		if run ~= windEffectRun then return end;
+
+		windEffectFadeIn = tweenService:Create(
+			windEffectValue,
+			TweenInfo.new(configuration.windEffectFadeInDuration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+			{
+				Value = configuration.windEffectPeakTransparency,
+			}
+		);
+
+		windEffectFadeIn.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed and run == windEffectRun then
+				windEffectFadeInComplete = true;
+			end;
+		end);
+
+		windEffectFadeIn:Play();
+
+		debugPrint('wind effects fading in');
+	end);
+end;
+
+local function stopWindEffects()
+	if not windEffectsActive then return end;
+
+	windEffectRun += 1;
+
+	if windEffectFadeIn then
+		windEffectFadeIn:Cancel();
+		windEffectFadeIn = nil;
+	end;
+
+	local startTransparency = windEffectTransparency;
+	local fadeStart = os.clock();
+
+	windEffectFadeInComplete = false;
+
+	while true do
+		local progress = math.clamp((os.clock() - fadeStart) / configuration.windEffectOutDuration, 0, 1);
+
+		applyWindEffectTransparency(startTransparency + (configuration.windEffectHiddenTransparency - startTransparency) * progress);
+
+		if progress >= 1 then break end;
+
+		task.wait(configuration.tickRate);
+	end;
+
+	setWindEffectsEnabled(false);
+
+	windEffectsActive = false;
+
+	debugPrint('wind effects disabled');
+end;
+
+local function updateFog(wind, deltaTime)
+	local intensity = math.clamp(wind / configuration.fogFullWind, 0, 1);
+	local ratio = configuration.fogStormEnd / configuration.fogClearEnd;
+	local target = configuration.fogClearEnd * ratio ^ intensity;
+	local speed = target > lighting.FogEnd and configuration.fogEaseOutSpeed or configuration.fogEaseSpeed;
+	local alpha = 1 - math.exp(-speed * deltaTime);
+
+	lighting.FogEnd = lighting.FogEnd + (target - lighting.FogEnd) * alpha;
+end;
+
+local function stopFog()
+	if fogTween then
+		fogTween:Cancel();
+	end;
+
+	fogTween = tweenService:Create(
+		lighting,
+		TweenInfo.new(configuration.fogOutDuration, configuration.fogOutEasingStyle, configuration.fogOutEasingDirection),
+		{
+			FogEnd = configuration.fogClearEnd,
+		}
+	);
+
+	fogTween:Play();
+
+	debugPrint('fog clearing');
+end;
+
+local function setupAmbientClouds()
+	cloudsObject = terrain:FindFirstChildOfClass('Clouds');
+
+	if cloudsObject then
+		restState = {
+			Cover = cloudsObject.Cover,
+			Density = cloudsObject.Density,
+			Color = cloudsObject.Color,
+		};
+	else
+		cloudsObject = Instance.new('Clouds');
+
+		cloudsObject.Cover = configuration.cloudNormalCover;
+		cloudsObject.Density = configuration.cloudNormalDensity;
+		cloudsObject.Color = configuration.cloudNormalColor;
+		cloudsObject.Parent = terrain;
+
+		restState = {
+			Cover = configuration.cloudNormalCover,
+			Density = configuration.cloudNormalDensity,
+			Color = configuration.cloudNormalColor,
+		};
+	end;
+
+	cloudsObject.Enabled = true;
+
+	debugPrint('ambient clouds ready');
+end;
+
+local function tweenClouds(goal, duration, easingStyle, easingDirection)
+	if activeTween then
+		activeTween:Cancel();
+	end;
+
+	activeTween = tweenService:Create(
+		cloudsObject,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		goal
+	);
+
+	activeTween:Play();
+
+	return activeTween;
+end;
+
+local function startClouds()
+	if cloudsActive then return end;
+
+	cloudsActive = true;
+
+	tweenClouds({
+		Cover = configuration.cloudStormCover,
+		Density = configuration.cloudStormDensity,
+		Color = configuration.cloudStormColor,
+	}, configuration.cloudInDuration, configuration.cloudInEasingStyle, configuration.cloudInEasingDirection);
+
+	debugPrint('clouds rolling in');
+end;
+
+local function stopClouds()
+	if not cloudsActive then return end;
+
+	local outTween = tweenClouds(
+		restState,
+		configuration.cloudOutDuration,
+		configuration.cloudOutEasingStyle,
+		configuration.cloudOutEasingDirection
+	);
+
+	debugPrint('clouds returning to normal');
+
+	outTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		cloudsActive = false;
+	end);
+end;
+
+local function waitForMapToSettle(container)
+	local lastCount = -1;
+	local stableChecks = 0;
+	local attempts = 0;
+
+	while stableChecks < configuration.settleChecks and attempts < configuration.settleMaxAttempts do
+		local count = #container:GetDescendants();
+
+		if count == lastCount and count > 0 then
+			stableChecks += 1;
+		else
+			stableChecks = 0;
+			lastCount = count;
+		end;
+
+		attempts += 1;
+
+		task.wait(configuration.settleInterval);
+	end;
+
+	debugPrint('map settled with', lastCount, 'descendants');
+end;
+
+local function waitInterruptible(seconds)
+	local endTime = os.clock() + seconds;
+
+	while os.clock() < endTime do
+		if stopRequested then
+			return false;
+		end;
+
+		task.wait(math.clamp(endTime - os.clock(), 0.01, 0.1));
+	end;
+
+	return not stopRequested;
+end;
+
+local function windToSpeed(wind)
+	if wind <= configuration.minWind then return 0 end;
+
+	return configuration.windBaseSpeed + wind * configuration.windSpeedScale;
+end;
+
+local function sampleWind(position)
+	local count = #sortedStructures;
+
+	if count == 0 then return 0 end;
+
+	local x = position.X;
+
+	if x <= sortedStructures[1].X then
+		return sortedStructures[1].Wind;
+	end;
+
+	if x >= sortedStructures[count].X then
+		return sortedStructures[count].Wind;
+	end;
+
+	for i = 1, count - 1 do
+		local a = sortedStructures[i];
+		local b = sortedStructures[i + 1];
+
+		if x <= b.X then
+			local t = (x - a.X) / math.max(b.X - a.X, 0.001);
+
+			return a.Wind + (b.Wind - a.Wind) * t;
+		end;
+	end;
+
+	return sortedStructures[count].Wind;
+end;
+
+local function getDebrisVelocity(position)
+	local speed = windToSpeed(sampleWind(position));
+
+	return Vector3.new(-speed, speed * configuration.windLiftRatio, 0);
+end;
+
+local function initialize()
+	if initialized then return end;
+
+	initialized = true;
+
+	prepareLoop(windSound, configuration.windGroupName);
+	prepareLoop(rainSound, configuration.rainGroupName);
+
+	lighting.FogEnd = configuration.fogClearEnd;
+
+	for _, descendant in effectsFolder:GetDescendants() do
+		if descendant:IsA('ParticleEmitter') then
+			table.insert(windEffectEmitters, descendant);
+		end;
+	end;
+
+	windEffectValue.Changed:Connect(function(value)
+		applyWindEffectTransparency(value);
+	end);
+
+	applyWindEffectTransparency(configuration.windEffectHiddenTransparency);
+	setWindEffectsEnabled(false);
+
+	debugPrint('found', #windEffectEmitters, 'wind effect emitters');
+
+	setupAmbientClouds();
+end;
+
+local function execute()
+	if not game:IsLoaded() then
+		game.Loaded:Wait();
+	end;
+
+	initialize();
+
+	local currentMap = workspace:WaitForChild('CurrentMap');
+	local village = currentMap:FindFirstChildOfClass('Model');
+
+	while not village do
+		task.wait(0.1);
+
+		village = currentMap:FindFirstChildOfClass('Model');
+	end;
+
+	waitForMapToSettle(village);
+
+	if stopRequested then return end;
+
+	local structures = {};
+	local minX = math.huge;
+	local maxX = -math.huge;
+	local weakCount = 0;
+
+	for _, child in village:GetChildren() do
+		if child:IsA('Model') then
+			local initialized = DestructionService.InitStructure(child);
+
+			if initialized then
+				local x = child:GetPivot().Position.X;
+				local strength = rollStructureStrength();
+
+				minX = math.min(minX, x);
+				maxX = math.max(maxX, x);
+
+				if strength < configuration.sturdyStrengthMin then
+					weakCount += 1;
+				end;
+
+				table.insert(structures, {
+					Model = child,
+					X = x,
+					Parts = {},
+					Shelter = configuration.shelterMin + math.random() * (configuration.shelterMax - configuration.shelterMin),
+					Strength = strength,
+					Seed = math.random(1, 10000),
+					Offset = 0,
+					Wind = 0,
+				});
+			end;
+		end;
+	end;
+
+	local span = math.max(maxX - minX, 1);
+	local trackedParts = 0;
+
+	for _, structure in structures do
+		local normalizedX = (structure.X - minX) / span;
+
+		structure.Offset = (1 - normalizedX) * configuration.frontSpread;
+
+		for _, part in structure.Model:GetDescendants() do
+			if part:IsA('BasePart') or part:IsA('UnionOperation') or part:IsA('MeshPart') then
+				local category = getCategory(part);
+
+				if configuration.vulnerability[category] then
+					trackedParts += 1;
+
+					local variance = 1 + (math.random() * 2 - 1) * configuration.partThresholdVariance;
+
+					table.insert(structure.Parts, {
+						PartName = part.Name,
+						Category = category,
+						Resistance = 0.6 + math.random() * 0.9,
+						Threshold = failureThreshold[category] * structure.Strength * variance,
+					});
+				end;
+			end;
+		end;
+	end;
+
+	debugPrint('tracking', #structures, 'structures (', weakCount, 'poorly built ) and', trackedParts, 'destructible parts');
+
+	sortedStructures = table.clone(structures);
+
+	table.sort(sortedStructures, function(a, b)
+		return a.X < b.X;
+	end);
+
+	DebrisService.SetWindProvider(getDebrisVelocity);
+	DestructionService.SetWireWindProvider(sampleWind);
+
+	local cloudLead = math.clamp(configuration.cloudLeadTime, 0, configuration.startDelay);
+
+	debugPrint('waiting', configuration.startDelay, 'seconds before storm starts, clouds roll in', cloudLead, 'seconds before that');
+
+	if not waitInterruptible(configuration.startDelay - cloudLead) then return end;
+
+	setPhase('Typhoon Formation');
+	startClouds();
+
+	if not waitInterruptible(cloudLead) then return end;
+
+	local startTime = os.clock();
+	local activeDuration = stormDuration - stormFrontSpread;
+	local globalSeed = math.random(1, 10000);
+	local nextGustTime = startTime + math.random(2, 5);
+	local gustEndTime = 0;
+	local gustStrength = 0;
+	local nextStatusTime = startTime;
+	local totalDestroyed = 0;
+	local lastTickTime = startTime;
+	local stormIntensity = intensityScale;
+
+	debugPrint('storm started');
+
+	startAudio();
+	startWindEffects();
+
+	while true do
+		local now = os.clock();
+		local elapsed = now - startTime;
+		local deltaTime = now - lastTickTime;
+
+		lastTickTime = now;
+
+		if elapsed >= stormDuration or stopRequested then break end;
+
+		if now >= nextGustTime then
+			gustStrength = configuration.gustMin + math.random() * (configuration.gustMax - configuration.gustMin);
+			gustEndTime = now + 0.4 + math.random() * 0.8;
+			nextGustTime = gustEndTime + 2 + math.random() * 4;
+		end;
+
+		local gustBoost = now < gustEndTime and gustStrength or 0;
+		local stormTurbulence = 1 + math.noise(elapsed * 0.5, globalSeed, 0) * configuration.stormTurbulenceAmount;
+		local peakWind = 0;
+
+		for _, structure in structures do
+			local localProgress = math.clamp((elapsed - structure.Offset) / activeDuration, 0, 1);
+			local envelope = math.sin(localProgress * math.pi) ^ 1.6;
+			local localTurbulence = 1 + math.noise(elapsed * 0.8, structure.Seed, 0) * configuration.localTurbulenceAmount;
+			local wind = math.clamp((envelope * localTurbulence * stormTurbulence + gustBoost * envelope) * structure.Shelter * stormIntensity, 0, stormIntensity);
+
+			structure.Wind = wind;
+
+			if wind > peakWind then
+				peakWind = wind;
+			end;
+
+			if wind > configuration.minWind then
+				local structureName = structure.Model.Name;
+				local loadScales = DestructionService.GetLoadScales(structureName);
+
+				for _, entry in structure.Parts do
+					local effectiveWind = wind * (loadScales[entry.Category] or 1);
+
+					if effectiveWind > entry.Threshold then
+						local record = DestructionService.GetPartRecord(structureName, entry.PartName);
+
+						if record and not record.AlreadyDestroyed then
+							local ratio = effectiveWind / entry.Threshold;
+							local overload = ratio * ratio - 1;
+							local excess = math.clamp(overload, configuration.minExcess, configuration.maxExcess);
+							local hitChance = math.min(configuration.hitChanceBase + overload * configuration.hitChanceSlope, 1) * math.sqrt(damageScale);
+
+							if math.random() < hitChance then
+								local damage = configuration.baseDamage
+									* configuration.vulnerability[entry.Category]
+									* entry.Resistance
+									* excess ^ configuration.damageExponent
+									* (0.5 + math.random())
+									* damageScale;
+
+								task.spawn(function()
+									local result = DestructionService.TakeDamage(structure.Model, entry.PartName, damage);
+
+									if result == 'Destroyed' then
+										totalDestroyed += 1;
+
+										debugPrint('parts destroyed', totalDestroyed);
+									end;
+								end);
+							end;
+						end;
+					end;
+				end;
+			end;
+		end;
+
+		reportedWind = reportedWind + (peakWind - reportedWind) * (1 - math.exp(-configuration.windReportSmoothing * deltaTime));
+
+		if peakWind > configuration.minWind and not cloudsActive then
+			startClouds();
+		end;
+
+		updateFog(peakWind, deltaTime);
+		updateAudio(peakWind, deltaTime);
+		updateWindEffectForStorm(peakWind, elapsed);
+		setPhase(getStormPhase(elapsed));
+
+		if now >= nextStatusTime then
+			nextStatusTime = now + configuration.statusInterval;
+
+			local mph = peakWind * configuration.mphPerWind;
+			local kph = mph * configuration.kphPerMph;
+
+			debugPrint('windspeed is', string.format('%.0f', mph), 'mph', '(' .. string.format('%.0f', kph), 'kph)', 'fog end', string.format('%.0f', lighting.FogEnd));
+		end;
+
+		task.wait(configuration.tickRate);
+	end;
+
+	for _, structure in structures do
+		structure.Wind = 0;
+	end;
+
+	reportedWind = 0;
+
+	debugPrint('storm ended');
+end;
+
+local function resolveDuration(intensity)
+	if typeof(intensity) == 'number' then
+		local lowKph = configuration.categoryPeakKph.TD;
+		local highKph = configuration.categoryPeakKph.CAT5;
+		local alpha = math.clamp((intensity - lowKph) / (highKph - lowKph), 0, 1);
+
+		return configuration.numericDurationMin + (configuration.numericDurationMax - configuration.numericDurationMin) * alpha;
+	end;
+
+	return configuration.categoryDuration[intensity] or configuration.duration;
+end;
+
+local function resolveDamageScale(intensity)
+	if typeof(intensity) ~= 'number' then
+		return configuration.categoryDamageScale[intensity] or 1;
+	end;
+
+	local order = {'TD', 'TS', 'CAT1', 'CAT2', 'CAT3', 'CAT4', 'CAT5'};
+	local peaks = configuration.categoryPeakKph;
+	local scales = configuration.categoryDamageScale;
+
+	if intensity <= peaks[order[1]] then return scales[order[1]] end;
+
+	for i = 1, #order - 1 do
+		local a, b = order[i], order[i + 1];
+
+		if intensity <= peaks[b] then
+			local t = (intensity - peaks[a]) / (peaks[b] - peaks[a]);
+
+			return scales[a] + (scales[b] - scales[a]) * t;
+		end;
+	end;
+
+	return scales[order[#order]];
+end;
+
+function TyphoonSimulation.Start(intensity)
+	if running then return false end;
+
+	running = true;
+	stopRequested = false;
+	reportedWind = 0;
+	intensityScale = resolveIntensityScale(intensity);
+	damageScale = resolveDamageScale(intensity);
+	stormDuration = resolveDuration(intensity);
+	stormFrontSpread = stormDuration * configuration.frontSpreadRatio;
+	phaseRun += 1;
+
+	local run = phaseRun;
+
+	setPhase('Tropical Disturbance Developing');
+
+	debugPrint('starting with intensity', tostring(intensity), 'peak kph', string.format('%.0f', intensityScale * configuration.mphPerWind * configuration.kphPerMph));
+
+	task.spawn(function()
+		execute();
+
+		reportedWind = 0;
+
+		setPhase('Typhoon Dissipation');
+
+		task.spawn(stopClouds);
+		task.spawn(stopWindEffects);
+		task.spawn(stopFog);
+		task.spawn(stopAudio);
+
+		running = false;
+
+		task.delay(configuration.cloudOutDuration, function()
+			if run == phaseRun then
+				setPhase('Idle');
+			end;
+		end);
+	end);
+
+	return true;
+end;
+
+function TyphoonSimulation.GetPhase()
+	return currentPhase;
+end;
+
+function TyphoonSimulation.Stop()
+	if not running then return false end;
+
+	stopRequested = true;
+
+	return true;
+end;
+
+function TyphoonSimulation.IsRunning()
+	return running;
+end;
+
+function TyphoonSimulation.GetWindspeed()
+	local mph = reportedWind * configuration.mphPerWind;
+	local kph = mph * configuration.kphPerMph;
+
+	return kph, mph;
+end;
+
+return TyphoonSimulation;
