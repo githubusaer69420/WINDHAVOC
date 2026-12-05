@@ -604,7 +604,7 @@ local function generateNews(mapName, strongest, destroyedCounts, totals)
 	local paragraphs = {
 		dateline .. ' - ' .. fillTemplate(pickFrom(ledeFormats), values),
 		fillTemplate(pickFrom(damageFormats), values),
-		fillTemplate(pickFrom(residentQuoteFormats), values),
+		--fillTemplate(pickFrom(residentQuoteFormats), values),
 		fillTemplate(pickFrom(officialQuoteFormats), values),
 		fillTemplate(pickFrom(responseFormats), values),
 		fillTemplate(pickFrom(outlookFormats), values),
