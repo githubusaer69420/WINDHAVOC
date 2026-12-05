@@ -1,0 +1,440 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local userInputService = game:GetService('UserInputService');
+local tweenService = game:GetService('TweenService');
+local soundService = game:GetService('SoundService');
+
+local TutorialData = require(replicatedStorage:WaitForChild('TutorialData'));
+
+local player = players.LocalPlayer;
+
+local settingsGui = script.Parent;
+local settings = settingsGui:WaitForChild('SettingsFrame'):WaitForChild('Settings');
+
+local volumeButton = settings:WaitForChild('Volume');
+local destructionButton = settings:WaitForChild('Destruction');
+local tutorialButton = settings:WaitForChild('Tutorial');
+
+local volumeFrame = settings:WaitForChild('VolumeFrame');
+local destructionFrame = settings:WaitForChild('DestructionFrame');
+local tutorialFrame = settings:WaitForChild('TutorialFrame');
+
+local topicList = tutorialFrame:WaitForChild('TopicList');
+local tutorialInfo = tutorialFrame:WaitForChild('TutorialInfo');
+local tutorialTitle = tutorialInfo:WaitForChild('Title');
+
+local configuration = {
+	selectedColor = Color3.fromRGB(79, 179, 255),
+	selectedTextColor = Color3.fromRGB(0, 0, 0),
+	selectedTransparency = 0,
+	colorDuration = 0.25,
+	defaultTab = 'Volume',
+	defaultTopic = 'Gettingstarted',
+	volumeAttributePrefix = 'Volume_',
+	maxVolume = 1,
+	volumeFrameNames = {'DestructionEffects', 'Interface', 'MasterVolume', 'Music', 'Weather', 'Rain'},
+	soundGroupNames = {
+		DestructionEffects = 'Destruction',
+		Interface = 'Interface',
+		MasterVolume = 'Master', -- name of your master SoundGroup
+		Music = 'Music',
+		Weather = 'Wind',
+		Rain = 'Rain',
+	},
+};
+
+local destructionGroups = {
+	{
+		FrameName = 'Shard',
+		Options = {'Low', 'Medium', 'High'},
+		Attribute = 'ShardQuality',
+		Default = 'Medium',
+	},
+	{
+		FrameName = 'DebrisCleanup',
+		Options = {'Fast', 'Normal', 'Slow'},
+		Attribute = 'DebrisCleanup',
+		Default = 'Normal',
+	},
+};
+
+local spawnedElements = {};
+
+local function applySelectedVisual(state, selected, instant)
+	local goal = {
+		BackgroundColor3 = selected and configuration.selectedColor or state.BackgroundColor3,
+		BackgroundTransparency = selected and configuration.selectedTransparency or state.BackgroundTransparency,
+	};
+
+	for _, tween in state.Tweens do
+		tween:Cancel();
+	end;
+
+	state.Tweens = {};
+
+	local tweenInfo = TweenInfo.new(configuration.colorDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+
+	if instant then
+		state.Button.BackgroundColor3 = goal.BackgroundColor3;
+		state.Button.BackgroundTransparency = goal.BackgroundTransparency;
+
+		for _, text in state.Texts do
+			text.Object.TextColor3 = selected and configuration.selectedTextColor or text.TextColor3;
+		end;
+
+		return;
+	end;
+
+	local buttonTween = tweenService:Create(state.Button, tweenInfo, goal);
+
+	table.insert(state.Tweens, buttonTween);
+
+	buttonTween:Play();
+
+	for _, text in state.Texts do
+		local textTween = tweenService:Create(text.Object, tweenInfo, {
+			TextColor3 = selected and configuration.selectedTextColor or text.TextColor3,
+		});
+
+		table.insert(state.Tweens, textTween);
+
+		textTween:Play();
+	end;
+end;
+
+local savedLoaders = {};
+
+local function createSelector(buttonMap, onSelect)
+	local states = {};
+	local selector = {
+		Current = nil,
+	};
+
+	for name, button in buttonMap do
+		local texts = {};
+
+		if button:IsA('TextButton') then
+			table.insert(texts, {
+				Object = button,
+				TextColor3 = button.TextColor3,
+			});
+		end;
+
+		local label = button:FindFirstChildOfClass('TextLabel');
+
+		if label then
+			table.insert(texts, {
+				Object = label,
+				TextColor3 = label.TextColor3,
+			});
+		end;
+
+		states[name] = {
+			Button = button,
+			BackgroundColor3 = button.BackgroundColor3,
+			BackgroundTransparency = button.BackgroundTransparency,
+			Texts = texts,
+			Tweens = {},
+		};
+	end;
+
+	function selector.Select(name, instant)
+		if selector.Current == name then return end;
+		if not states[name] then return end;
+
+		selector.Current = name;
+
+		for stateName, state in states do
+			applySelectedVisual(state, stateName == name, instant);
+		end;
+
+		if onSelect then
+			onSelect(name, instant);
+		end;
+	end;
+
+	for name, button in buttonMap do
+		button.Activated:Connect(function()
+			selector.Select(name, false);
+		end);
+	end;
+
+	return selector;
+end;
+
+local tabFrames = {
+	Volume = volumeFrame,
+	Destruction = destructionFrame,
+	Tutorial = tutorialFrame,
+};
+
+local tabSelector = createSelector({
+	Volume = volumeButton,
+	Destruction = destructionButton,
+	Tutorial = tutorialButton,
+}, function(selectedName)
+	for name, frame in tabFrames do
+		frame.Visible = name == selectedName;
+	end;
+end);
+
+local soundGroupCache = {};
+local pendingAlpha = {};
+
+local function findSoundGroup(groupName)
+	local cached = soundGroupCache[groupName];
+
+	if cached and cached.Parent then
+		return cached;
+	end;
+
+	for _, descendant in soundService:GetDescendants() do
+		if descendant:IsA('SoundGroup') and descendant.Name == groupName then
+			soundGroupCache[groupName] = descendant;
+
+			return descendant;
+		end;
+	end;
+
+	return nil;
+end;
+
+local function applyVolume(frameName, alpha)
+	local groupName = configuration.soundGroupNames[frameName];
+
+	if not groupName then return end;
+
+	local volume = alpha * configuration.maxVolume;
+
+	pendingAlpha[groupName] = volume;
+
+	local group = findSoundGroup(groupName);
+
+	if group then
+		group.Volume = volume;
+	end;
+end;
+
+-- if a SoundGroup is created after the slider was set, apply the stored value
+soundService.DescendantAdded:Connect(function(descendant)
+	if descendant:IsA('SoundGroup') and pendingAlpha[descendant.Name] then
+		descendant.Volume = pendingAlpha[descendant.Name];
+	end;
+end);
+
+local function setupSlider(frame)
+	local bar = frame:FindFirstChild('PercentageBar');
+	local infill = bar and bar:FindFirstChild('Infill');
+	local sliderButton = bar and bar:FindFirstChild('SliderButton');
+	local percentageLabel = frame:FindFirstChild('Percentage');
+
+	if not bar or not infill or not sliderButton or not percentageLabel then
+		warn('Settings: slider structure missing in ' .. frame.Name);
+
+		return;
+	end;
+
+	local attributeName = configuration.volumeAttributePrefix .. frame.Name;
+	local alpha = math.clamp(infill.Size.X.Scale, 0, 1);
+	local dragging = false;
+
+	local function setAlpha(value, persist)
+		alpha = math.clamp(value, 0, 1);
+
+		infill.Size = UDim2.new(alpha, 0, infill.Size.Y.Scale, infill.Size.Y.Offset);
+		sliderButton.Position = UDim2.new(alpha, sliderButton.Position.X.Offset, sliderButton.Position.Y.Scale, sliderButton.Position.Y.Offset);
+		percentageLabel.Text = string.format('%.1f', alpha * configuration.maxVolume);
+
+		if persist then
+			player:SetAttribute(attributeName, alpha);
+		end;
+
+		applyVolume(frame.Name, alpha);
+	end;
+
+	local function updateFromX(x)
+		local width = math.max(bar.AbsoluteSize.X, 1);
+
+		setAlpha((x - bar.AbsolutePosition.X) / width, true);
+	end;
+
+	local function isPress(input)
+		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch;
+	end;
+
+	local function beginDrag(input)
+		if not isPress(input) then return end;
+
+		dragging = true;
+
+		updateFromX(input.Position.X);
+	end;
+
+	bar.InputBegan:Connect(beginDrag);
+	sliderButton.InputBegan:Connect(beginDrag);
+
+	userInputService.InputChanged:Connect(function(input)
+		if not dragging then return end;
+
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			updateFromX(input.Position.X);
+		end;
+	end);
+
+	userInputService.InputEnded:Connect(function(input)
+		if not dragging then return end;
+
+		if isPress(input) then
+			dragging = false;
+		end;
+	end);
+
+	table.insert(savedLoaders, function()
+		local saved = player:GetAttribute(attributeName);
+
+		if type(saved) == 'number' then
+			setAlpha(saved, false);
+		end;
+	end);
+
+	setAlpha(alpha, false);
+end;
+
+local function clearTutorial()
+	for _, element in spawnedElements do
+		element:Destroy();
+	end;
+
+	spawnedElements = {};
+end;
+
+local function getTextObject(element)
+	if element:IsA('TextLabel') then
+		return element;
+	end;
+
+	return element:FindFirstChildWhichIsA('TextLabel', true);
+end;
+
+local function displayTopic(topicName)
+	clearTutorial();
+
+	local topic = TutorialData[topicName];
+
+	if not topic then
+		tutorialTitle.Text = '';
+
+		warn('Settings: no tutorial data found for ' .. topicName);
+
+		return;
+	end;
+
+	tutorialTitle.Text = topic.Title or '';
+
+	local order = topic.Order or {};
+
+	for index = 1, #order do
+		local item = order[index];
+		local elementName = item[1];
+		local text = item[2];
+		local template = script:FindFirstChild(elementName);
+
+		if template then
+			local clone = template:Clone();
+
+			clone.Name = elementName .. '_' .. index;
+			clone.LayoutOrder = index;
+			clone.Visible = true;
+
+			if text then
+				local textObject = getTextObject(clone);
+
+				if textObject then
+					textObject.Text = text;
+				end;
+			end;
+
+			clone.Parent = tutorialInfo;
+
+			table.insert(spawnedElements, clone);
+		else
+			warn('Settings: tutorial element ' .. tostring(elementName) .. ' not found in the handler');
+		end;
+	end;
+
+	if tutorialInfo:IsA('ScrollingFrame') then
+		tutorialInfo.CanvasPosition = Vector2.zero;
+	end;
+end;
+
+for _, frameName in configuration.volumeFrameNames do
+	local frame = volumeFrame:FindFirstChild(frameName);
+
+	if frame then
+		setupSlider(frame);
+	else
+		warn('Settings: volume frame ' .. frameName .. ' not found');
+	end;
+end;
+
+for _, group in destructionGroups do
+	local groupFrame = destructionFrame:FindFirstChild(group.FrameName);
+
+	if groupFrame then
+		local buttonMap = {};
+
+		for _, optionName in group.Options do
+			local optionButton = groupFrame:FindFirstChild(optionName);
+
+			if optionButton then
+				buttonMap[optionName] = optionButton;
+			else
+				warn('Settings: option ' .. optionName .. ' not found in ' .. group.FrameName);
+			end;
+		end;
+
+		local selector = createSelector(buttonMap, function(selectedName, instant)
+			if instant then return end;
+
+			player:SetAttribute(group.Attribute, selectedName);
+		end);
+
+		table.insert(savedLoaders, function()
+			local saved = player:GetAttribute(group.Attribute);
+
+			if type(saved) == 'string' then
+				selector.Select(saved, true);
+			end;
+		end);
+
+		selector.Select(group.Default, true);
+	else
+		warn('Settings: destruction group ' .. group.FrameName .. ' not found');
+	end;
+end;
+
+local topicButtons = {};
+
+for _, child in topicList:GetChildren() do
+	if child:IsA('TextButton') then
+		topicButtons[child.Name] = child;
+	end;
+end;
+
+local topicSelector = createSelector(topicButtons, displayTopic);
+
+if topicButtons[configuration.defaultTopic] then
+	topicSelector.Select(configuration.defaultTopic, true);
+end;
+
+tabSelector.Select(configuration.defaultTab, true);
+
+task.spawn(function()
+	while player:GetAttribute('DataLoaded') ~= true do
+		player:GetAttributeChangedSignal('DataLoaded'):Wait();
+	end;
+
+	for _, load in savedLoaders do
+		load();
+	end;
+end);
