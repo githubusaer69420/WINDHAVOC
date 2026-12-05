@@ -48,8 +48,6 @@ DebrisService.configuration = {
 		},
 	},
 	chunkCategories = {
-		Walls = true,
-		Roof = true,
 	},
 	chunkMinSize = 6,
 	chunkTargetSize = 4,
