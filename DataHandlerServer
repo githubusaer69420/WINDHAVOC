@@ -1,0 +1,350 @@
+local players = game:GetService('Players');
+local dataStoreService = game:GetService('DataStoreService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+
+local ShopData = require(replicatedStorage:WaitForChild('ShopData'));
+
+local configuration = {
+	dataStoreName = 'WindhavocData',
+	keyPrefix = 'Player_',
+	dataVersion = 1,
+	maxRetries = 5,
+	retryDelay = 1,
+	autosaveInterval = 60,
+	minSyncInterval = 0.5,
+	closeTimeout = 25,
+	maxPoints = 1e12,
+	maxPrice = 1e9,
+	maxKeyLength = 64,
+	latestNewsKey = '2026-12-13',
+	pointsAttributeName = 'DestructionPoints',
+	ownedPrefix = 'Owned_',
+	paidPrefix = 'Paid_',
+	readNewsAttributeName = 'ReadNewsKey',
+	latestNewsAttributeName = 'LatestNewsKey',
+	loadedAttributeName = 'DataLoaded',
+	kickMessage = 'Your data could not be loaded. Please rejoin to protect your progress.',
+	volumePrefix = 'Volume_',
+	volumeNames = {'DestructionEffects', 'Interface', 'MasterVolume', 'Music', 'Weather', 'Rain'},
+	shardQualityAttributeName = 'ShardQuality',
+	debrisCleanupAttributeName = 'DebrisCleanup',
+	shardQualityOptions = {'Low', 'Medium', 'High'},
+	debrisCleanupOptions = {'Fast', 'Normal', 'Slow'},
+};
+
+local dataStore = dataStoreService:GetDataStore(configuration.dataStoreName);
+
+local saveEvent = replicatedStorage:FindFirstChild('SaveData');
+
+if not saveEvent then
+	saveEvent = Instance.new('RemoteEvent');
+	saveEvent.Name = 'SaveData';
+	saveEvent.Parent = replicatedStorage;
+end;
+
+local validIds = {};
+
+for _, item in ShopData.Packs do
+	validIds[item.Id] = true;
+end;
+
+for _, item in ShopData.Maps do
+	validIds[item.Id] = true;
+end;
+
+local validVolumeNames = {};
+
+for _, name in configuration.volumeNames do
+	validVolumeNames[name] = true;
+end;
+
+local validShardQualities = {};
+
+for _, name in configuration.shardQualityOptions do
+	validShardQualities[name] = true;
+end;
+
+local validDebrisCleanups = {};
+
+for _, name in configuration.debrisCleanupOptions do
+	validDebrisCleanups[name] = true;
+end;
+
+local profiles = {};
+local dirty = {};
+local saving = {};
+local lastSync = {};
+
+local function createDefault()
+	return {
+		Points = 0,
+		Owned = {},
+		Paid = {},
+		ReadNewsKey = nil,
+		Settings = {
+			Volumes = {},
+			ShardQuality = nil,
+			DebrisCleanup = nil,
+		},
+	};
+end;
+
+local function copySettings(settings)
+	local copy = {
+		Volumes = {},
+		ShardQuality = settings.ShardQuality,
+		DebrisCleanup = settings.DebrisCleanup,
+	};
+
+	for name, value in settings.Volumes do
+		copy.Volumes[name] = value;
+	end;
+
+	return copy;
+end;
+
+local function sanitize(source, fallback)
+	local clean = {
+		Points = fallback.Points,
+		Owned = {},
+		Paid = {},
+		ReadNewsKey = fallback.ReadNewsKey,
+		Settings = copySettings(fallback.Settings),
+	};
+
+	if type(source) ~= 'table' then
+		return clean;
+	end;
+
+	if type(source.Points) == 'number' and source.Points == source.Points then
+		clean.Points = math.clamp(math.floor(source.Points), 0, configuration.maxPoints);
+	end;
+
+	if type(source.Owned) == 'table' then
+		for id, value in source.Owned do
+			if type(id) == 'string' and validIds[id] and value == true then
+				clean.Owned[id] = true;
+			end;
+		end;
+	end;
+
+	if type(source.Paid) == 'table' then
+		for id, price in source.Paid do
+			if type(id) == 'string' and clean.Owned[id] and type(price) == 'number' and price == price and price >= 0 then
+				clean.Paid[id] = math.min(math.floor(price), configuration.maxPrice);
+			end;
+		end;
+	end;
+
+	if type(source.ReadNewsKey) == 'string' and #source.ReadNewsKey <= configuration.maxKeyLength then
+		clean.ReadNewsKey = source.ReadNewsKey;
+	end;
+
+	if type(source.Settings) == 'table' then
+		local settings = source.Settings;
+
+		if type(settings.Volumes) == 'table' then
+			clean.Settings.Volumes = {};
+
+			for name, value in settings.Volumes do
+				if type(name) == 'string' and validVolumeNames[name] and type(value) == 'number' and value == value then
+					clean.Settings.Volumes[name] = math.clamp(value, 0, 1);
+				end;
+			end;
+		end;
+
+		if type(settings.ShardQuality) == 'string' and validShardQualities[settings.ShardQuality] then
+			clean.Settings.ShardQuality = settings.ShardQuality;
+		end;
+
+		if type(settings.DebrisCleanup) == 'string' and validDebrisCleanups[settings.DebrisCleanup] then
+			clean.Settings.DebrisCleanup = settings.DebrisCleanup;
+		end;
+	end;
+
+	return clean;
+end;
+
+local function withRetry(callback)
+	local lastResult = nil;
+
+	for attempt = 1, configuration.maxRetries do
+		local success, result = pcall(callback);
+
+		if success then
+			return true, result;
+		end;
+
+		lastResult = result;
+
+		warn('Data Handler: attempt ' .. attempt .. ' failed: ' .. tostring(result));
+
+		task.wait(configuration.retryDelay * attempt);
+	end;
+
+	return false, lastResult;
+end;
+
+local function getKey(player)
+	return configuration.keyPrefix .. player.UserId;
+end;
+
+local function loadProfile(player)
+	local success, result = withRetry(function()
+		return dataStore:GetAsync(getKey(player));
+	end);
+
+	if not success then return nil end;
+
+	return sanitize(result, createDefault());
+end;
+
+local function saveProfile(player)
+	while saving[player] do
+		task.wait(0.1);
+	end;
+
+	local profile = profiles[player];
+
+	if not profile or not dirty[player] then return true end;
+
+	saving[player] = true;
+	dirty[player] = false;
+
+	local payload = {
+		Version = configuration.dataVersion,
+		Points = profile.Points,
+		Owned = profile.Owned,
+		Paid = profile.Paid,
+		ReadNewsKey = profile.ReadNewsKey,
+		Settings = profile.Settings,
+	};
+
+	local success = withRetry(function()
+		return dataStore:UpdateAsync(getKey(player), function()
+			return payload;
+		end);
+	end);
+
+	if not success then
+		dirty[player] = true;
+	end;
+
+	saving[player] = nil;
+
+	return success;
+end;
+
+local function applyToPlayer(player, profile)
+	player:SetAttribute(configuration.pointsAttributeName, profile.Points);
+
+	for id in profile.Owned do
+		player:SetAttribute(configuration.ownedPrefix .. id, true);
+	end;
+
+	for id, price in profile.Paid do
+		player:SetAttribute(configuration.paidPrefix .. id, price);
+	end;
+	
+	for name, value in profile.Settings.Volumes do
+		player:SetAttribute(configuration.volumePrefix .. name, value);
+	end;
+
+	if profile.Settings.ShardQuality then
+		player:SetAttribute(configuration.shardQualityAttributeName, profile.Settings.ShardQuality);
+	end;
+
+	if profile.Settings.DebrisCleanup then
+		player:SetAttribute(configuration.debrisCleanupAttributeName, profile.Settings.DebrisCleanup);
+	end;
+	
+	player:SetAttribute(configuration.readNewsAttributeName, profile.ReadNewsKey);
+	player:SetAttribute(configuration.loadedAttributeName, true);
+end;
+
+local function onPlayerAdded(player)
+	player:SetAttribute(configuration.latestNewsAttributeName, configuration.latestNewsKey);
+
+	local profile = loadProfile(player);
+
+	if not player.Parent then return end;
+
+	if not profile then
+		player:Kick(configuration.kickMessage);
+
+		return;
+	end;
+
+	profiles[player] = profile;
+
+	applyToPlayer(player, profile);
+end;
+
+local function onPlayerRemoving(player)
+	saveProfile(player);
+
+	profiles[player] = nil;
+	dirty[player] = nil;
+	lastSync[player] = nil;
+end;
+
+saveEvent.OnServerEvent:Connect(function(player, payload)
+	local profile = profiles[player];
+
+	if not profile then return end;
+
+	local now = os.clock();
+
+	if now - (lastSync[player] or 0) < configuration.minSyncInterval then return end;
+
+	lastSync[player] = now;
+
+	profiles[player] = sanitize(payload, profile);
+	dirty[player] = true;
+end);
+
+players.PlayerAdded:Connect(function(player)
+	task.spawn(onPlayerAdded, player);
+end);
+
+players.PlayerRemoving:Connect(function(player)
+	task.spawn(onPlayerRemoving, player);
+end);
+
+for _, player in players:GetPlayers() do
+	task.spawn(onPlayerAdded, player);
+end;
+
+task.spawn(function()
+	while true do
+		task.wait(configuration.autosaveInterval);
+
+		for _, player in players:GetPlayers() do
+			if profiles[player] and dirty[player] then
+				task.spawn(saveProfile, player);
+			end;
+		end;
+	end;
+end);
+
+game:BindToClose(function()
+	local pending = 0;
+
+	for _, player in players:GetPlayers() do
+		if profiles[player] then
+			pending += 1;
+
+			task.spawn(function()
+				saveProfile(player);
+
+				pending -= 1;
+			end);
+		end;
+	end;
+
+	local deadline = os.clock() + configuration.closeTimeout;
+
+	while (pending > 0 or next(saving) ~= nil) and os.clock() < deadline do
+		task.wait(0.1);
+	end;
+end);
