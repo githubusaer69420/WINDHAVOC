@@ -1,0 +1,164 @@
+local ShopData = {};
+
+ShopData.Packs = {
+	{
+		Id = 'TyphoonPack',
+		Name = 'Typhoon Pack',
+		Price = 0,
+		Description = 'Unlocked by default. Spawn all the way from Tropical Depressions to Category 2!',
+		Image = 83866437335104,
+	},
+	{
+		Id = 'SquallPack',
+		Name = 'Squall Pack',
+		Price = 150,
+		Description = 'Unlocks the Squall, which allows you to destroy a map that doesn\'t use a Typhoon.',
+		Image = 132914842235971,
+		ComingSoon = true;
+	},
+	{
+		Id = 'Category3Hurricane',
+		Name = 'Category 3 Hurricane',
+		Price = 1000,
+		Description = 'Step into major hurricane territory. Spawn Category 3 storms that tear roofs off and flatten weaker buildings!',
+		Image = 127977121080314,
+	},
+	{
+		Id = 'Category4Hurricane',
+		Name = 'Category 4 Hurricane',
+		Price = 2000,
+		Description = 'Catastrophic damage awaits. Spawn Category 4 storms with winds strong enough to level most homes and stores!',
+		Image = 76464290758833,
+	},
+	{
+		Id = 'Category5Hurricane',
+		Name = 'Category 5 Hurricane',
+		Price = 3500,
+		Description = 'The ultimate storm. Spawn Category 5 monsters that leave almost nothing standing in their path!',
+		Image = 85304330282297,
+	},
+};
+
+ShopData.Maps = {
+	{
+		Id = 'TheHamlet',
+		Name = 'The Hamlet',
+		Price = 0,
+		Houses = 5,
+		Schools = 0,
+		Stores = 1,
+		Features = {
+			PowerPoles = true,
+		},
+		Description = 'A handful of homes and a lone grocery store. Nothing here is built to last.',
+		Image = 105977065708826,
+	},
+	{
+		Id = 'TheVillage',
+		Name = 'The Village',
+		Price = 200,
+		Houses = 6,
+		Schools = 1,
+		Stores = 1,
+		Features = {
+			WaterTanks = 1,
+			PowerPoles = true,
+		},
+		Description = 'A small farming village with a school at its heart and a water tank standing watch at the edge.',
+		Image = 85325593029913,
+	},
+	{
+		Id = 'TheTown',
+		Name = 'The Town',
+		Price = 400,
+		Houses = 8,
+		Schools = 1,
+		Stores = 1,
+		Features = {
+			WaterTanks = 2,
+			PowerPoles = true,
+		},
+		Description = 'A growing town with twin water tanks and power lines strung through every street.',
+		Image = 91689389488737,
+	},
+	{
+		Id = 'TheSmallCity',
+		Name = 'The Small City',
+		Price = 800,
+		Houses = 10,
+		Schools = 1,
+		Stores = 2,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'Home to the first ice cream shop and a power facility. Knock out the grid and watch the lights go dark.',
+		Image = 135701363071381,
+	},
+	{
+		Id = 'TheCity',
+		Name = 'The City',
+		Price = 1500,
+		Houses = 14,
+		Schools = 2,
+		Stores = 4,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'Two schools, four stores and a dense grid of streets. One strong storm can cripple the whole downtown.',
+		Image = 96228559401858,
+	},
+	{
+		Id = 'TheLargeCity',
+		Name = 'The Large City',
+		Price = 2500,
+		Houses = 20,
+		Schools = 3,
+		Stores = 6,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'Twenty houses, three schools and six stores packed into sprawling districts. Plenty of room for a storm to grow.',
+		Image = 0,
+		ComingSoon = true;
+	},
+	{
+		Id = 'TheMetropolis',
+		Name = 'The Metropolis',
+		Price = 5000,
+		Houses = 28,
+		Schools = 5,
+		Stores = 10,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'Rows of towers and crowded suburbs stretch to the horizon. Ten stores and five schools mean a lot to tear apart.',
+		Image = 0,
+		ComingSoon = true;
+	},
+	{
+		Id = 'TheMegalopolis',
+		Name = 'The Megalopolis',
+		Price = 15000,
+		Houses = 40,
+		Schools = 8,
+		Stores = 16,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'The biggest map in the game: forty houses, sixteen stores and eight schools. Total destruction takes a monster storm.',
+		Image = 0,
+		ComingSoon = true;
+	},
+};
+
+return ShopData;
