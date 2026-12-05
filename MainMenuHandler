@@ -1,0 +1,877 @@
+local tweenService = game:GetService('TweenService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local contentProvider = game:GetService('ContentProvider');
+local players = game:GetService('Players');
+
+local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
+local ShopData = require(replicatedStorage:WaitForChild('ShopData'));
+
+local mapImages = {};
+
+for _, mapItem in ShopData.Maps do
+	mapImages[mapItem.Id] = mapItem.Image;
+end;
+
+local player = players.LocalPlayer;
+
+local mainMenuGui = script.Parent;
+mainMenuGui.Enabled = true;
+local mainMenuFrame = mainMenuGui.MainMenu;
+
+local playFrame = mainMenuFrame.Play;
+local playButton = playFrame.TextButton;
+
+local shopFrame = mainMenuFrame.Shop;
+local shopButton = shopFrame.TextButton;
+
+local changelogFrame = mainMenuFrame.News;
+local changelogButton = changelogFrame.TextButton;
+local newsAlert = changelogFrame:WaitForChild('Alert');
+
+local alertConfiguration = {
+	readText = 'NEWS',
+	unreadText = 'Unread news!',
+	readColor = Color3.fromRGB(255, 255, 255),
+	readTransparency = 0.5,
+	unreadColor = Color3.fromRGB(255, 0, 0),
+	unreadTransparency = 0,
+};
+
+local function refreshNewsAlert()
+	local latestKey = player:GetAttribute('LatestNewsKey');
+	local readKey = player:GetAttribute('ReadNewsKey');
+	local unread = latestKey ~= nil and latestKey ~= '' and latestKey ~= readKey;
+
+	newsAlert.Text = unread and alertConfiguration.unreadText or alertConfiguration.readText;
+	newsAlert.TextColor3 = unread and alertConfiguration.unreadColor or alertConfiguration.readColor;
+	newsAlert.TextTransparency = unread and alertConfiguration.unreadTransparency or alertConfiguration.readTransparency;
+end;
+
+local function markNewsRead()
+	player:SetAttribute('ReadNewsKey', player:GetAttribute('LatestNewsKey'));
+
+	refreshNewsAlert();
+end;
+
+player:GetAttributeChangedSignal('LatestNewsKey'):Connect(refreshNewsAlert);
+player:GetAttributeChangedSignal('ReadNewsKey'):Connect(refreshNewsAlert);
+refreshNewsAlert();
+
+local settingsFrame = mainMenuFrame.Settings;
+local settingsButton = settingsFrame.TextButton;
+
+local mapSelector = mainMenuFrame:WaitForChild('MapSelector');
+local mapScroll = mapSelector:WaitForChild('MapScroll');
+local loadBar = mapSelector:WaitForChild('LoadBar');
+local loadInfill = loadBar:WaitForChild('Infill');
+local loadButton = mapSelector:WaitForChild('Load');
+local selectorReturnButton = mapSelector:WaitForChild('ReturnButton');
+local loadingName = mapSelector:WaitForChild('LoadingName');
+local percentageLoad = mapSelector:WaitForChild('PercentageLoad');
+
+local mapFrameTemplate = script:WaitForChild('MapFrame');
+
+local cameraPart = workspace:WaitForChild('CameraPart');
+local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
+local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
+local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
+
+local openShopEvent = replicatedStorage:WaitForChild('OpenShop');
+local closeShopEvent = replicatedStorage:WaitForChild('CloseShop');
+
+local openNewsEvent = replicatedStorage:WaitForChild('OpenNews');
+local closeNewsEvent = replicatedStorage:WaitForChild('CloseNews');
+
+local openSettingsEvent = replicatedStorage:WaitForChild('OpenSettings');
+local closeSettingsEvent = replicatedStorage:WaitForChild('CloseSettings');
+
+local configuration = {
+	slideDistance = 20,
+	tweenDuration = 0.25,
+	easingStyle = Enum.EasingStyle.Quad,
+	easingDirection = Enum.EasingDirection.Out,
+	hoverStrokeTransparency = 0,
+	hoverFrameTransparency = 0.9,
+	idleStrokeTransparency = 1,
+	idleFrameTransparency = 1,
+	playEntryDelay = 0,
+	menuEntryDelay = 0,
+	menuSlideOutDuration = 0.7,
+	menuSlideOutEasingStyle = Enum.EasingStyle.Cubic,
+	menuSlideOutEasingDirection = Enum.EasingDirection.InOut,
+	menuSlideInDuration = 0.9,
+	menuSlideInEasingStyle = Enum.EasingStyle.Quint,
+	menuSlideInEasingDirection = Enum.EasingDirection.Out,
+};
+
+local selectorConfiguration = {
+	ownedPrefix = 'Owned_',
+	minimumMapsForSelector = 2,
+	selectedStrokeColor = Color3.fromRGB(79, 179, 255),
+	strokeTweenDuration = 0.2,
+	openDuration = 0.35,
+	openStartScale = 0.9,
+	loadingPrefix = 'Loading ',
+	loadingSuffix = '...',
+	progressTweenDuration = 0.2,
+	finishTweenDuration = 0.35,
+	loadedHold = 0.4,
+	reloadSameMap = false,
+	preloadClasses = {'MeshPart', 'Decal', 'Texture', 'SurfaceAppearance', 'Sound'},
+};
+
+local mapData = {
+	{
+		Id = 'TheHamlet',
+		Name = 'The Hamlet',
+		Houses = 5,
+		Schools = 0,
+		Stores = 1,
+		Image = 0,
+		Default = true,
+	},
+	{
+		Id = 'TheVillage',
+		Name = 'The Village',
+		Houses = 6,
+		Schools = 1,
+		Stores = 1,
+		Image = 0,
+	},
+	{
+		Id = 'TheTown',
+		Name = 'The Town',
+		Houses = 8,
+		Schools = 1,
+		Stores = 1,
+		Image = 0,
+	},
+	{
+		Id = 'TheSmallCity',
+		Name = 'The Small City',
+		Houses = 10,
+		Schools = 1,
+		Stores = 2,
+		Image = 0,
+	},
+	{
+		Id = 'TheCity',
+		Name = 'The City',
+		Houses = 14,
+		Schools = 2,
+		Stores = 4,
+		Image = 0,
+	},
+	{
+		Id = 'TheLargeCity',
+		Name = 'The Large City',
+		Houses = 20,
+		Schools = 3,
+		Stores = 6,
+		Image = 0,
+	},
+	{
+		Id = 'TheMetropolis',
+		Name = 'The Metropolis',
+		Houses = 28,
+		Schools = 5,
+		Stores = 10,
+		Image = 0,
+	},
+	{
+		Id = 'TheMegalopolis',
+		Name = 'The Megalopolis',
+		Houses = 40,
+		Schools = 8,
+		Stores = 16,
+		Image = 0,
+	},
+};
+
+local cameraConfiguration = {
+	menuHeight = 0,
+	menuOrientation = Vector3.new(0, 180, 0),
+	playHeight = 45,
+	playOrientation = Vector3.new(-7.5, 180, 0),
+	tweenDuration = 2,
+	returnDuration = 2,
+	easingStyle = Enum.EasingStyle.Quad,
+	easingDirection = Enum.EasingDirection.InOut,
+};
+
+local menuFrames = {
+	playFrame,
+	shopFrame,
+	changelogFrame,
+	settingsFrame,
+};
+
+local originalPositions = {};
+local activeTweens = {};
+
+local menuOnPosition = mainMenuFrame.Position;
+local menuOffPosition = UDim2.new(
+	menuOnPosition.X.Scale - 1,
+	menuOnPosition.X.Offset,
+	menuOnPosition.Y.Scale,
+	menuOnPosition.Y.Offset
+);
+
+local cameraTween = nil;
+local menuTween = nil;
+local menuCFrame = nil;
+local playStarted = false;
+
+local selectorOpen = false;
+local loading = false;
+local selectedMap = nil;
+local selectorEntries = {};
+local loadedMapId = nil;
+local progressTween = nil;
+local progressTarget = 0;
+local displayedProgress = Instance.new('NumberValue');
+
+local selectorScale = mapSelector:FindFirstChildOfClass('UIScale');
+
+if not selectorScale then
+	selectorScale = Instance.new('UIScale');
+	selectorScale.Scale = 1;
+	selectorScale.Parent = mapSelector;
+end;
+
+for _, frame in menuFrames do
+	originalPositions[frame] = frame.Position;
+	activeTweens[frame] = {};
+end;
+
+local function cancelTweens(frame)
+	for _, tween in activeTweens[frame] do
+		tween:Cancel();
+	end;
+
+	activeTweens[frame] = {};
+end;
+
+local function playTween(frame, object, goal)
+	local tween = tweenService:Create(
+		object,
+		TweenInfo.new(configuration.tweenDuration, configuration.easingStyle, configuration.easingDirection),
+		goal
+	);
+
+	table.insert(activeTweens[frame], tween);
+
+	tween:Play();
+end;
+
+local function buildCameraCFrame(height, orientation)
+	local position = cameraPart.Position;
+
+	return CFrame.new(position.X, height, position.Z) * CFrame.fromOrientation(
+		math.rad(orientation.X),
+		math.rad(orientation.Y),
+		math.rad(orientation.Z)
+	);
+end;
+
+local function setMenuCamera()
+	cameraControlEvent:Fire(false);
+
+	if cameraTween then
+		cameraTween:Cancel();
+		cameraTween = nil;
+	end;
+
+	menuCFrame = buildCameraCFrame(cameraConfiguration.menuHeight, cameraConfiguration.menuOrientation);
+
+	cameraPart.CFrame = menuCFrame;
+end;
+
+local function slideMenu(goalPosition)
+	if menuTween then
+		menuTween:Cancel();
+	end;
+
+	local leaving = goalPosition == menuOffPosition;
+
+	local duration = leaving and configuration.menuSlideOutDuration or configuration.menuSlideInDuration;
+	local easingStyle = leaving and configuration.menuSlideOutEasingStyle or configuration.menuSlideInEasingStyle;
+	local easingDirection = leaving and configuration.menuSlideOutEasingDirection or configuration.menuSlideInEasingDirection;
+
+	menuTween = tweenService:Create(
+		mainMenuFrame,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{
+			Position = goalPosition,
+		}
+	);
+
+	menuTween:Play();
+
+	return menuTween;
+end;
+
+local shopOpen = false;
+local newsOpen = false;
+local settingsOpen = false;
+
+local function openShop()
+	if shopOpen or newsOpen or settingsOpen or playStarted or selectorOpen then return end;
+
+	shopOpen = true;
+
+	local outTween = slideMenu(menuOffPosition);
+
+	outTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		openShopEvent:Fire();
+	end);
+end;
+
+closeShopEvent.Event:Connect(function()
+	shopOpen = false;
+
+	slideMenu(menuOnPosition);
+end);
+
+local function openNews()
+	if newsOpen or shopOpen or settingsOpen or playStarted or selectorOpen then return end;
+
+	newsOpen = true;
+
+	local outTween = slideMenu(menuOffPosition);
+
+	outTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		markNewsRead();
+
+		openNewsEvent:Fire();
+	end);
+end;
+
+closeNewsEvent.Event:Connect(function()
+	newsOpen = false;
+
+	slideMenu(menuOnPosition);
+end);
+
+local function openSettings()
+	if settingsOpen or shopOpen or newsOpen or playStarted or selectorOpen then return end;
+
+	settingsOpen = true;
+
+	local outTween = slideMenu(menuOffPosition);
+
+	outTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		openSettingsEvent:Fire();
+	end);
+end;
+
+closeSettingsEvent.Event:Connect(function()
+	settingsOpen = false;
+
+	slideMenu(menuOnPosition);
+end);
+
+local function startPlay()
+	if playStarted then return end;
+
+	playStarted = true;
+
+	if cameraTween then
+		cameraTween:Cancel();
+	end;
+
+	cameraTween = tweenService:Create(
+		cameraPart,
+		TweenInfo.new(cameraConfiguration.tweenDuration, cameraConfiguration.easingStyle, cameraConfiguration.easingDirection),
+		{
+			CFrame = buildCameraCFrame(cameraConfiguration.playHeight, cameraConfiguration.playOrientation),
+		}
+	);
+
+	cameraTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		cameraControlEvent:Fire(true);
+
+		task.delay(configuration.playEntryDelay, function()
+			startPlayEvent:Fire();
+		end);
+	end);
+
+	cameraTween:Play();
+
+	slideMenu(menuOffPosition);
+end;
+
+local function pluralize(count, singular, plural)
+	return count .. ' ' .. (count == 1 and singular or plural);
+end;
+
+local function buildFeatures(map)
+	return pluralize(map.Houses, 'House', 'Houses')
+		.. ', '
+		.. pluralize(map.Schools, 'School', 'Schools')
+		.. ', '
+		.. pluralize(map.Stores, 'Grocery Store', 'Grocery Stores');
+end;
+
+local function getOwnedMaps()
+	local owned = {};
+
+	for _, map in mapData do
+		local hasTemplate = replicatedStorage:FindFirstChild(map.Id) ~= nil;
+		local isOwned = map.Default == true or player:GetAttribute(selectorConfiguration.ownedPrefix .. map.Id) == true;
+
+		if hasTemplate and isOwned then
+			table.insert(owned, map);
+		end;
+	end;
+
+	return owned;
+end;
+
+local function selectMap(map)
+	if loading then return end;
+
+	selectedMap = map;
+
+	for _, entry in selectorEntries do
+		local selected = entry.Map.Id == map.Id;
+
+		if entry.Stroke then
+			if entry.StrokeTween then
+				entry.StrokeTween:Cancel();
+			end;
+
+			entry.StrokeTween = tweenService:Create(
+				entry.Stroke,
+				TweenInfo.new(selectorConfiguration.strokeTweenDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{
+					Color = selected and selectorConfiguration.selectedStrokeColor or entry.StrokeColor,
+				}
+			);
+
+			entry.StrokeTween:Play();
+		end;
+	end;
+end;
+
+local function clearEntries()
+	for _, entry in selectorEntries do
+		if entry.StrokeTween then
+			entry.StrokeTween:Cancel();
+		end;
+
+		entry.Frame:Destroy();
+	end;
+
+	selectorEntries = {};
+end;
+
+local function buildEntries(ownedMaps)
+	clearEntries();
+
+	for index, map in ownedMaps do
+		local clone = mapFrameTemplate:Clone();
+		local inner = clone:FindFirstChild('MapFrame');
+
+		clone.Name = map.Id;
+		clone.LayoutOrder = index;
+
+		local nameLabel = inner:FindFirstChild('MapName');
+		local featuresLabel = inner:FindFirstChild('Features');
+		local selectButton = inner:FindFirstChild('SelectButton');
+		local imageLabel = inner:FindFirstChild('ImageLabel');
+		local stroke = inner:FindFirstChildOfClass('UIStroke');
+
+		if nameLabel then
+			nameLabel.Text = map.Name;
+		end;
+
+		if featuresLabel then
+			featuresLabel.Text = buildFeatures(map);
+		end;
+
+		local imageId = mapImages[map.Id];
+
+		if imageLabel and imageId and imageId ~= 0 then
+			imageLabel.Image = 'rbxassetid://' .. imageId;
+		end;
+
+		if selectButton then
+			selectButton.Activated:Connect(function()
+				selectMap(map);
+			end);
+		end;
+
+		clone.Visible = true;
+		clone.Parent = mapScroll;
+
+		table.insert(selectorEntries, {
+			Map = map,
+			Frame = clone,
+			Stroke = stroke,
+			StrokeColor = stroke and stroke.Color or Color3.new(),
+			StrokeTween = nil,
+		});
+	end;
+end;
+
+displayedProgress.Changed:Connect(function(value)
+	loadInfill.Size = UDim2.new(value, 0, 1, 0);
+	percentageLoad.Text = math.floor(value * 100 + 0.5) .. '%';
+end);
+
+local function resetProgress()
+	if progressTween then
+		progressTween:Cancel();
+		progressTween = nil;
+	end;
+
+	progressTarget = 0;
+	displayedProgress.Value = 0;
+
+	loadInfill.Size = UDim2.new(0, 0, 1, 0);
+	percentageLoad.Text = '0%';
+end;
+
+local function setProgress(target, duration)
+	target = math.clamp(target, 0, 1);
+
+	if target <= progressTarget then return end;
+
+	progressTarget = target;
+
+	if progressTween then
+		progressTween:Cancel();
+	end;
+
+	progressTween = tweenService:Create(
+		displayedProgress,
+		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Value = target,
+		}
+	);
+
+	progressTween:Play();
+end;
+
+local function swapMap(map)
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	if not currentMap then
+		currentMap = Instance.new('Folder');
+		currentMap.Name = 'CurrentMap';
+		currentMap.Parent = workspace;
+	end;
+
+	DestructionService.Reset();
+
+	for _, child in currentMap:GetChildren() do
+		if child.Name == 'Debris' then
+			child:ClearAllChildren();
+		else
+			child:Destroy();
+		end;
+	end;
+
+	local clone = replicatedStorage:FindFirstChild(map.Id):Clone();
+
+	clone.Parent = currentMap;
+
+	loadedMapId = map.Id;
+
+	return clone;
+end;
+
+local function preloadMap(container)
+	local assets = {};
+
+	for _, descendant in container:GetDescendants() do
+		for _, className in selectorConfiguration.preloadClasses do
+			if descendant:IsA(className) then
+				table.insert(assets, descendant);
+
+				break;
+			end;
+		end;
+	end;
+
+	local total = #assets;
+
+	if total == 0 then return end;
+
+	local completed = 0;
+
+	pcall(function()
+		contentProvider:PreloadAsync(assets, function()
+			completed += 1;
+
+			setProgress(completed / total, selectorConfiguration.progressTweenDuration);
+		end);
+	end);
+end;
+
+local function beginLoad(map)
+	if loading then return end;
+
+	loading = true;
+
+	loadButton.Visible = false;
+	selectorReturnButton.Visible = false;
+
+	loadingName.Text = selectorConfiguration.loadingPrefix .. map.Name .. selectorConfiguration.loadingSuffix;
+	loadingName.Visible = true;
+	percentageLoad.Visible = true;
+	loadBar.Visible = true;
+
+	resetProgress();
+
+	task.spawn(function()
+		if loadedMapId ~= map.Id or selectorConfiguration.reloadSameMap then
+			local clone = swapMap(map);
+
+			preloadMap(clone);
+		end;
+
+		setProgress(1, selectorConfiguration.finishTweenDuration);
+
+		while displayedProgress.Value < 1 do
+			task.wait(0.03);
+		end;
+
+		task.wait(selectorConfiguration.loadedHold);
+
+		loading = false;
+
+		startPlay();
+	end);
+end;
+
+local function openSelector(ownedMaps, loadOnly)
+	selectorOpen = true;
+	loading = false;
+	selectedMap = nil;
+
+	buildEntries(ownedMaps);
+	resetProgress();
+
+	loadingName.Visible = false;
+	percentageLoad.Visible = false;
+	loadBar.Visible = false;
+	loadButton.Visible = true;
+	selectorReturnButton.Visible = true;
+	mapScroll.Visible = true;
+
+	selectMap(ownedMaps[1]);
+
+	selectorScale.Scale = selectorConfiguration.openStartScale;
+	mapSelector.Visible = true;
+
+	tweenService:Create(
+		selectorScale,
+		TweenInfo.new(selectorConfiguration.openDuration, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{
+			Scale = 1,
+		}
+	):Play();
+
+	if loadOnly then
+		mapScroll.Visible = false;
+
+		beginLoad(ownedMaps[1]);
+	end;
+end;
+
+local function closeSelector()
+	selectorOpen = false;
+	loading = false;
+	selectedMap = nil;
+
+	mapSelector.Visible = false;
+
+	clearEntries();
+end;
+
+local function loadSilently(map)
+	if loading then return end;
+
+	loading = true;
+
+	task.spawn(function()
+		if loadedMapId ~= map.Id or selectorConfiguration.reloadSameMap then
+			local clone = swapMap(map);
+
+			preloadMap(clone);
+		end;
+
+		loading = false;
+
+		startPlay();
+	end);
+end;
+
+local function onPlayPressed()
+	if playStarted or selectorOpen or settingsOpen or loading or shopOpen or newsOpen then return end;
+
+	if player:GetAttribute('ReportActive') == true then
+		startPlay();
+
+		return;
+	end;
+
+	local ownedMaps = getOwnedMaps();
+
+	if #ownedMaps >= selectorConfiguration.minimumMapsForSelector then
+		openSelector(ownedMaps, false);
+	elseif #ownedMaps == 1 then
+		loadSilently(ownedMaps[1]);
+	else
+		startPlay();
+	end;
+end;
+
+local function onHover(frame)
+	cancelTweens(frame);
+
+	local originalPosition = originalPositions[frame];
+	local chosenStroke = frame:FindFirstChild('ChosenStroke', true);
+	local chosenFrame = frame:FindFirstChild('ChosenFrame', true);
+
+	playTween(frame, frame, {
+		Position = UDim2.new(
+			originalPosition.X.Scale,
+			originalPosition.X.Offset + configuration.slideDistance,
+			originalPosition.Y.Scale,
+			originalPosition.Y.Offset
+		),
+	});
+
+	if chosenStroke then
+		playTween(frame, chosenStroke, {
+			Transparency = configuration.hoverStrokeTransparency,
+		});
+	end;
+
+	if chosenFrame then
+		playTween(frame, chosenFrame, {
+			BackgroundTransparency = configuration.hoverFrameTransparency,
+		});
+	end;
+end;
+
+local function returnHover(frame)
+	cancelTweens(frame);
+
+	local chosenStroke = frame:FindFirstChild('ChosenStroke', true);
+	local chosenFrame = frame:FindFirstChild('ChosenFrame', true);
+
+	playTween(frame, frame, {
+		Position = originalPositions[frame],
+	});
+
+	if chosenStroke then
+		playTween(frame, chosenStroke, {
+			Transparency = configuration.idleStrokeTransparency,
+		});
+	end;
+
+	if chosenFrame then
+		playTween(frame, chosenFrame, {
+			BackgroundTransparency = configuration.idleFrameTransparency,
+		});
+	end;
+end;
+
+local function isTyphoonActive()
+	return player:GetAttribute('TyphoonActive') == true;
+end;
+
+local function returnToMenu()
+	if isTyphoonActive() then return end;
+
+	cameraControlEvent:Fire(false);
+
+	closeSelector();
+
+	if cameraTween then
+		cameraTween:Cancel();
+	end;
+
+	cameraTween = tweenService:Create(
+		cameraPart,
+		TweenInfo.new(cameraConfiguration.returnDuration, cameraConfiguration.easingStyle, cameraConfiguration.easingDirection),
+		{
+			CFrame = menuCFrame,
+		}
+	);
+
+	cameraTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		task.delay(configuration.menuEntryDelay, function()
+			local inTween = slideMenu(menuOnPosition);
+
+			inTween.Completed:Connect(function(slideState)
+				if slideState ~= Enum.PlaybackState.Completed then return end;
+
+				playStarted = false;
+			end);
+		end);
+	end);
+
+	cameraTween:Play();
+
+	for _, frame in menuFrames do
+		returnHover(frame);
+	end;
+end;
+
+for _, frame in menuFrames do
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement then
+			onHover(frame);
+		end;
+	end);
+
+	frame.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement then
+			returnHover(frame);
+		end;
+	end);
+end;
+
+local currentMapFolder = workspace:FindFirstChild('CurrentMap');
+local initialMap = currentMapFolder and currentMapFolder:FindFirstChildOfClass('Model');
+
+loadedMapId = initialMap and initialMap.Name or nil;
+
+mapSelector.Visible = false;
+
+setMenuCamera();
+
+returnToMenuEvent.Event:Connect(returnToMenu);
+
+loadButton.Activated:Connect(function()
+	if selectedMap then
+		beginLoad(selectedMap);
+	end;
+end);
+
+selectorReturnButton.Activated:Connect(function()
+	if loading then return end;
+
+	closeSelector();
+end);
+
+playButton.Activated:Connect(onPlayPressed);
+shopButton.Activated:Connect(openShop);
+changelogButton.Activated:Connect(openNews);
+settingsButton.Activated:Connect(openSettings);
