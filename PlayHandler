@@ -43,8 +43,13 @@ local function isTyphoonActive()
 	return player:GetAttribute('TyphoonActive') == true;
 end;
 
+local function isSettingsOpen()
+	return player:GetAttribute('PlaySettingsOpen') == true;
+end;
+
 local function updateButtons()
 	local active = isTyphoonActive();
+	local settingsOpen = isSettingsOpen();
 
 	if active then
 		typhoonHasRun = true;
@@ -52,8 +57,8 @@ local function updateButtons()
 
 	local finished = typhoonHasRun and not active;
 
-	finishButton.Visible = finished;
-	returnButton.Visible = not finished;
+	finishButton.Visible = finished and not settingsOpen;
+	returnButton.Visible = not finished and not settingsOpen;
 
 	returnButton.Active = not active;
 	returnButton.AutoButtonColor = not active;
@@ -61,6 +66,7 @@ local function updateButtons()
 end;
 
 player:GetAttributeChangedSignal('TyphoonActive'):Connect(updateButtons);
+player:GetAttributeChangedSignal('PlaySettingsOpen'):Connect(updateButtons);
 
 player:GetAttributeChangedSignal('ReportActive'):Connect(function()
 	if player:GetAttribute('ReportActive') == true then return end;
@@ -121,7 +127,8 @@ returnButton.Activated:Connect(function()
 end);
 
 settingsButton.Activated:Connect(function()
-	if busy then return end;
+	if busy or isSettingsOpen() then return end;
 
+	player:SetAttribute('PlaySettingsOpen', true);
 	openSettingsEvent:Fire('Play');
 end);
