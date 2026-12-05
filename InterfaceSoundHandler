@@ -1,0 +1,91 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local userInputService = game:GetService('UserInputService');
+local contentProvider = game:GetService('ContentProvider');
+local soundService = game:GetService('SoundService');
+
+local SoundModule = require(replicatedStorage:WaitForChild('SoundService')); -- change if the module lives elsewhere
+
+local player = players.LocalPlayer;
+local playerGui = player:WaitForChild('PlayerGui');
+
+local configuration = {
+	category = 'Interface',
+	hoverSoundName = 'Hover',
+	clickSoundName = 'Click',
+	soundGroupName = 'Interface',
+	hoverVolume = 2,
+	clickVolume = 3,
+	hoverCooldown = 0.05,
+	ignoreAttribute = 'NoInterfaceSound',
+	hoverEnabled = true,
+};
+
+local hooked = {};
+local lastHoverTime = 0;
+
+local function isTouchOnly()
+	return userInputService.TouchEnabled and not userInputService.MouseEnabled;
+end;
+
+local function playInterfaceSound(soundName, volume)
+	SoundModule.PlaySoundByName(configuration.category, soundName, soundService, configuration.soundGroupName, volume);
+end;
+
+local function hookButton(button)
+	if hooked[button] then return end;
+
+	hooked[button] = true;
+
+	button.MouseEnter:Connect(function()
+		if not configuration.hoverEnabled then return end;
+		if isTouchOnly() then return end;
+		if button:GetAttribute(configuration.ignoreAttribute) then return end;
+
+		local now = os.clock();
+
+		if now - lastHoverTime < configuration.hoverCooldown then return end;
+
+		lastHoverTime = now;
+
+		playInterfaceSound(configuration.hoverSoundName, configuration.hoverVolume);
+	end);
+
+	button.Activated:Connect(function()
+		if button:GetAttribute(configuration.ignoreAttribute) then return end;
+
+		playInterfaceSound(configuration.clickSoundName, configuration.clickVolume);
+	end);
+
+	button.Destroying:Once(function()
+		hooked[button] = nil;
+	end);
+end;
+
+local function scan(instance)
+	if instance:IsA('GuiButton') then
+		hookButton(instance);
+	end;
+end;
+
+for _, descendant in playerGui:GetDescendants() do
+	scan(descendant);
+end;
+
+-- covers GUIs that respawn with the character and buttons cloned in at runtime
+playerGui.DescendantAdded:Connect(scan);
+
+-- preload so the first hover/click isn't delayed
+task.spawn(function()
+	local toLoad = {};
+
+	for _, name in {configuration.hoverSoundName, configuration.clickSoundName} do
+		local sound = SoundModule.GetSoundByName(configuration.category, name);
+
+		if sound then
+			table.insert(toLoad, sound);
+		end;
+	end;
+
+	contentProvider:PreloadAsync(toLoad);
+end);
