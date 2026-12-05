@@ -1,0 +1,85 @@
+local tweenService = game:GetService('TweenService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+
+local shopGui = script.Parent;
+shopGui.Enabled = true;
+local shopFrame = shopGui:WaitForChild('ShopFrame'):WaitForChild('Shop');
+local returnButton = shopFrame:WaitForChild('ReturnButton');
+
+local openShopEvent = replicatedStorage:WaitForChild('OpenShop');
+local closeShopEvent = replicatedStorage:WaitForChild('CloseShop');
+
+local configuration = {
+	inDuration = 0.6,
+	inEasingStyle = Enum.EasingStyle.Quint,
+	inEasingDirection = Enum.EasingDirection.Out,
+	outDuration = 0.5,
+	outEasingStyle = Enum.EasingStyle.Quad,
+	outEasingDirection = Enum.EasingDirection.In,
+};
+
+local onPosition = shopFrame.Position;
+local offPosition = UDim2.new(
+	onPosition.X.Scale + 1,
+	onPosition.X.Offset,
+	onPosition.Y.Scale,
+	onPosition.Y.Offset
+);
+
+local activeTween = nil;
+local busy = false;
+local shown = false;
+
+local function slide(goalPosition, duration, easingStyle, easingDirection)
+	if activeTween then
+		activeTween:Cancel();
+	end;
+
+	activeTween = tweenService:Create(
+		shopFrame,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{
+			Position = goalPosition,
+		}
+	);
+
+	activeTween:Play();
+
+	return activeTween;
+end;
+
+shopGui.Enabled = true;
+
+shopFrame.Position = offPosition;
+
+openShopEvent.Event:Connect(function()
+	if shown then return end;
+
+	shown = true;
+	busy = true;
+
+	local inTween = slide(onPosition, configuration.inDuration, configuration.inEasingStyle, configuration.inEasingDirection);
+
+	inTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		busy = false;
+	end);
+end);
+
+returnButton.Activated:Connect(function()
+	if busy or not shown then return end;
+
+	busy = true;
+
+	local outTween = slide(offPosition, configuration.outDuration, configuration.outEasingStyle, configuration.outEasingDirection);
+
+	outTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		shown = false;
+		busy = false;
+
+		closeShopEvent:Fire();
+	end);
+end);
