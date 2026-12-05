@@ -1,0 +1,86 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+
+local player = players.LocalPlayer;
+
+local saveEvent = replicatedStorage:WaitForChild('SaveData');
+
+local configuration = {
+	sendInterval = 1,
+	pointsAttributeName = 'DestructionPoints',
+	ownedPrefix = 'Owned_',
+	paidPrefix = 'Paid_',
+	volumePrefix = 'Volume_',
+	shardQualityAttributeName = 'ShardQuality',
+	debrisCleanupAttributeName = 'DebrisCleanup',
+	readNewsAttributeName = 'ReadNewsKey',
+	loadedAttributeName = 'DataLoaded',
+};
+
+while player:GetAttribute(configuration.loadedAttributeName) ~= true do
+	player:GetAttributeChangedSignal(configuration.loadedAttributeName):Wait();
+end;
+
+local dirty = false;
+
+local function startsWith(text, prefix)
+	return string.sub(text, 1, #prefix) == prefix;
+end;
+
+local function buildSnapshot()
+	local owned = {};
+	local paid = {};
+	local volumes = {};
+
+	for name, value in player:GetAttributes() do
+		if startsWith(name, configuration.ownedPrefix) then
+			if value == true then
+				owned[string.sub(name, #configuration.ownedPrefix + 1)] = true;
+			end;
+		elseif startsWith(name, configuration.paidPrefix) then
+			if type(value) == 'number' then
+				paid[string.sub(name, #configuration.paidPrefix + 1)] = value;
+			end;
+		elseif startsWith(name, configuration.volumePrefix) then
+			if type(value) == 'number' then
+				volumes[string.sub(name, #configuration.volumePrefix + 1)] = value;
+			end;
+		end;
+	end;
+
+	return {
+		Points = player:GetAttribute(configuration.pointsAttributeName) or 0,
+		Owned = owned,
+		Paid = paid,
+		ReadNewsKey = player:GetAttribute(configuration.readNewsAttributeName),
+		Settings = {
+			Volumes = volumes,
+			ShardQuality = player:GetAttribute(configuration.shardQualityAttributeName),
+			DebrisCleanup = player:GetAttribute(configuration.debrisCleanupAttributeName),
+		},
+	};
+end;
+
+player.AttributeChanged:Connect(function(name)
+	if name == configuration.pointsAttributeName
+		or name == configuration.readNewsAttributeName
+		or name == configuration.shardQualityAttributeName
+		or name == configuration.debrisCleanupAttributeName
+		or startsWith(name, configuration.ownedPrefix)
+		or startsWith(name, configuration.paidPrefix)
+		or startsWith(name, configuration.volumePrefix) then
+		dirty = true;
+	end;
+end);
+
+task.spawn(function()
+	while true do
+		task.wait(configuration.sendInterval);
+
+		if dirty then
+			dirty = false;
+
+			saveEvent:FireServer(buildSnapshot());
+		end;
+	end;
+end);
