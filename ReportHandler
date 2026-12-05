@@ -6,6 +6,8 @@ local DestructionService = require(replicatedStorage:WaitForChild('DestructionSe
 
 local player = players.LocalPlayer;
 
+local random = Random.new();
+
 local playGui = script.Parent;
 local playFrame = playGui:WaitForChild('PlayFrame');
 local reportScreen = playFrame:WaitForChild('ReportScreen');
@@ -27,6 +29,13 @@ local mapNameLabel = reportScreen:WaitForChild('MapName');
 local mainMenuButton = reportScreen:WaitForChild('MainMenu');
 local rebuildButton = reportScreen:WaitForChild('RebuildMap');
 
+local innerTablet = tabletFrame:WaitForChild('Tablet');
+local newsOverlay = innerTablet:WaitForChild('NewsOverlay');
+local mainBody = innerTablet:WaitForChild('MainBody');
+local shutoffFrame = innerTablet:WaitForChild('ShutoffFrame');
+local newsTitleLabel = mainBody:WaitForChild('Title');
+local newsDescriptionLabel = mainBody:WaitForChild('Description');
+
 local partsLabel = partsFrame:WaitForChild('NewLabel');
 local timeLabel = timeFrame:WaitForChild('NewLabel');
 local stormLabel = stormFrame:WaitForChild('NewLabel');
@@ -46,6 +55,15 @@ local configuration = {
 	panelExitStagger = 0.04,
 	panelExitEasingStyle = Enum.EasingStyle.Quad,
 	panelExitEasingDirection = Enum.EasingDirection.In,
+	shutoffSquashDuration = 0.35,
+	shutoffSquashEasingStyle = Enum.EasingStyle.Quad,
+	shutoffSquashEasingDirection = Enum.EasingDirection.Out,
+	shutoffCollapseDuration = 0.25,
+	shutoffCollapseEasingStyle = Enum.EasingStyle.Quad,
+	shutoffCollapseEasingDirection = Enum.EasingDirection.In,
+	shutoffLineSize = UDim2.new(1, 0, 0.01, 0),
+	shutoffFullSize = UDim2.new(1, 0, 1, 0),
+	shutoffPointSize = UDim2.new(0, 0, 0, 0),
 	playFrameExitDuration = 0.5,
 	playFrameExitEasingStyle = Enum.EasingStyle.Quad,
 	playFrameExitEasingDirection = Enum.EasingDirection.In,
@@ -101,6 +119,160 @@ local stormDisplay = {
 	},
 };
 
+local stormNews = {
+	TD = {
+		Name = 'Tropical Depression',
+		Lower = 'tropical depression',
+		Adjective = 'weak',
+		Kph = 62,
+	},
+	TS = {
+		Name = 'Tropical Storm',
+		Lower = 'tropical storm',
+		Adjective = 'violent',
+		Kph = 118,
+	},
+	CAT1 = {
+		Name = 'Category 1 Hurricane',
+		Lower = 'Category 1 hurricane',
+		Adjective = 'powerful',
+		Kph = 153,
+	},
+	CAT2 = {
+		Name = 'Category 2 Hurricane',
+		Lower = 'Category 2 hurricane',
+		Adjective = 'dangerous',
+		Kph = 177,
+	},
+	CAT3 = {
+		Name = 'Category 3 Hurricane',
+		Lower = 'Category 3 hurricane',
+		Adjective = 'major',
+		Kph = 208,
+	},
+	CAT4 = {
+		Name = 'Category 4 Hurricane',
+		Lower = 'Category 4 hurricane',
+		Adjective = 'devastating',
+		Kph = 251,
+	},
+	CAT5 = {
+		Name = 'Category 5 Hurricane',
+		Lower = 'Category 5 hurricane',
+		Adjective = 'catastrophic',
+		Kph = 280,
+	},
+};
+
+local defaultStormNews = {
+	Name = 'Typhoon',
+	Lower = 'typhoon',
+	Adjective = 'violent',
+	Kph = 100,
+};
+
+local mapProfiles = {
+	TheHamlet = {
+		Name = 'The Hamlet',
+		Place = 'the Hamlet',
+		Settlement = 'the hamlet',
+		Folk = 'Hamlet Families',
+		Residents = 'a few dozen residents',
+		Landmarks = 'its quiet lanes and its lone grocery store',
+	},
+	TheVillage = {
+		Name = 'The Village',
+		Place = 'the Village',
+		Settlement = 'the village',
+		Folk = 'Villagers',
+		Residents = 'hundreds of villagers',
+		Landmarks = 'its farms, its school and its water tank',
+	},
+	TheTown = {
+		Name = 'The Town',
+		Place = 'the Town',
+		Settlement = 'the town',
+		Folk = 'Townsfolk',
+		Residents = 'thousands of residents',
+		Landmarks = 'its main street, its school and its twin water tanks',
+	},
+	TheSmallCity = {
+		Name = 'The Small City',
+		Place = 'the Small City',
+		Settlement = 'the small city',
+		Folk = 'Locals',
+		Residents = 'tens of thousands of residents',
+		Landmarks = 'its ice cream shop, its school and its power facility',
+	},
+	TheCity = {
+		Name = 'The City',
+		Place = 'the City',
+		Settlement = 'the city',
+		Folk = 'Residents',
+		Residents = 'hundreds of thousands of residents',
+		Landmarks = 'its crowded downtown, its two schools and its busy stores',
+	},
+	TheLargeCity = {
+		Name = 'The Large City',
+		Place = 'the Large City',
+		Settlement = 'the large city',
+		Folk = 'Residents',
+		Residents = 'nearly a million residents',
+		Landmarks = 'its sprawling districts, its schools and its shopping streets',
+	},
+	TheMetropolis = {
+		Name = 'The Metropolis',
+		Place = 'the Metropolis',
+		Settlement = 'the metropolis',
+		Folk = 'Commuters',
+		Residents = 'millions of residents',
+		Landmarks = 'its towers, its crowded suburbs and its busy stores',
+	},
+	TheMegalopolis = {
+		Name = 'The Megalopolis',
+		Place = 'the Megalopolis',
+		Settlement = 'the megalopolis',
+		Folk = 'Millions',
+		Residents = 'tens of millions of residents',
+		Landmarks = 'its endless skyline, its vast suburbs and its many schools',
+	},
+};
+
+local defaultProfile = {
+	Name = 'The Map',
+	Place = 'the map',
+	Settlement = 'the settlement',
+	Folk = 'Locals',
+	Residents = 'local residents',
+	Landmarks = 'its homes and its shops',
+};
+
+local titleFormats = {
+	'{storm} Hits {map}!',
+	'{storm} Devastates {map}',
+	'{map} Left In Ruins By {storm}',
+	'{map} Reels After {storm} Strike',
+	'{storm} Tears Through {map}',
+	'{folk} Left Stunned As {storm} Slams {map}',
+	'Breaking: {storm} Strikes {map}',
+	'{map} Wrecked As {storm} Makes Landfall',
+	'Destruction Across {map} After {storm}',
+	'{storm} Flattens Much Of {map}',
+};
+
+local descriptionFormats = {
+	'A {adj} {stormLower} tore through {settlement} this week, leaving {residents} in shock as winds of up to {kph} km/h ripped across every street in a matter of minutes. The storm destroyed {facilities}, and among the hardest hit areas were {landmarks}. Emergency crews say it will take weeks just to clear the debris, and many families are unsure where they will sleep tonight.',
+	'Residents of {place} woke to a scene of devastation after a {adj} {stormLower} swept across {settlement}, packing sustained winds of {kph} km/h. The storm claimed {facilities}, and among the hardest hit areas were {landmarks}. Witnesses described the roar of the wind as deafening, with roofs, walls and windows giving way within minutes of the storm reaching its peak.',
+	'It was supposed to be an ordinary week in {place}, until a {adj} {stormLower} arrived and changed everything. Winds reaching {kph} km/h battered {settlement}, shredding rooftops and scattering debris across every street. The onslaught destroyed {facilities}, while {landmarks} suffered some of the worst damage. Officials have called it one of the most destructive storms ever to strike the area.',
+	'Emergency services in {place} are struggling to cope after a {adj} {stormLower} ripped through {settlement} with winds of up to {kph} km/h. In a matter of minutes the storm wrecked {facilities}, and {landmarks} were left barely recognizable. Survivors say the sky turned dark long before the worst of it arrived, and that there was little anyone could do except hold on.',
+	'A {adj} {stormLower} has left {settlement} battered and broken, with {residents} now facing the long road to recovery. Gusts of {kph} km/h tore through the streets of {place}, wiping out {facilities}. Among the first to fall were {landmarks}, and officials warn that the full cost of the damage may not be known for some time.',
+	'Few in {place} will forget the day a {adj} {stormLower} bore down on {settlement}. Wind speeds of {kph} km/h flattened everything in their path and reduced {facilities} to rubble. Neighbours who survived the storm are now sifting through what remains of {landmarks}, searching for anything worth saving.',
+	'Locals are calling it a disaster after a {adj} {stormLower} slammed into {place} this week. Howling winds of {kph} km/h swept across {settlement}, snapping power lines, shattering glass and tearing buildings apart. In total the storm destroyed {facilities}, with {landmarks} bearing the brunt of the damage. Clean up crews have begun the slow work of clearing the wreckage.',
+	'The skies over {place} darkened early as a {adj} {stormLower} closed in on {settlement}, and by nightfall the damage was impossible to ignore. Winds of up to {kph} km/h ripped through the area and destroyed {facilities}. Among the places hit hardest were {landmarks}. Authorities say it is a small miracle that {residents} made it through the night.',
+	'A {adj} {stormLower} has swept through {settlement}, leaving a trail of destruction that stretches across {place}. With winds of {kph} km/h, the storm destroyed {facilities} and left {landmarks} in ruins. Survivors describe walls collapsing, windows exploding and roofs lifting clean away, all within a few frantic minutes. Rebuilding is expected to take a very long time.',
+	'After hours of howling wind, a {adj} {stormLower} has finally passed over {place}, but it leaves {settlement} unrecognizable. Gusts of {kph} km/h destroyed {facilities}, and {landmarks} were hit especially hard. Now {residents} are gathering what they can and trying to make sense of the damage, while officials promise that help is on the way.',
+};
+
 local structureGroups = {
 	{
 		Patterns = {'house'},
@@ -135,7 +307,7 @@ local panels = {
 		Direction = Vector2.new(-1, 0),
 	},
 	{
-		Object = tabletFrame;
+		Object = tabletFrame,
 		Direction = Vector2.new(0, -1),
 	},
 	{
@@ -168,16 +340,18 @@ local panels = {
 	},
 };
 
+local tabletPanel = panels[2];
+
 local exitPanels = {
-	panels[1], -- bonus objectives
-	panels[2], -- tablet
-	panels[6], -- strongest storm
-	panels[5], -- time taken
-	panels[4], -- parts destroyed
-	panels[3], -- destruction points
-	panels[7], -- map name
-	panels[8], -- main menu
-	panels[9], -- rebuild
+	panels[1],
+	panels[2],
+	panels[6],
+	panels[5],
+	panels[4],
+	panels[3],
+	panels[7],
+	panels[8],
+	panels[9],
 };
 
 local sessionStart = nil;
@@ -190,6 +364,7 @@ local reportRun = 0;
 local movedObjects = {};
 local activeTweens = {};
 local pendingFractions = {};
+local newsCache = nil;
 
 local function formatNumber(number)
 	local text = tostring(math.floor(number));
@@ -215,6 +390,89 @@ local function formatTime(seconds)
 	return string.format('%02d:%02d', minutes, secs);
 end;
 
+local function pluralize(count, singular, plural)
+	return count .. ' ' .. (count == 1 and singular or plural);
+end;
+
+local function joinList(parts)
+	local count = #parts;
+
+	if count == 0 then return '' end;
+	if count == 1 then return parts[1] end;
+	if count == 2 then return parts[1] .. ' and ' .. parts[2] end;
+
+	return table.concat(parts, ', ', 1, count - 1) .. ', and ' .. parts[count];
+end;
+
+local function fillTemplate(template, values)
+	return (string.gsub(template, '{(%w+)}', function(key)
+		return values[key];
+	end));
+end;
+
+local function getMapProfile(mapName)
+	local profile = mapProfiles[mapName];
+
+	if profile then
+		return profile;
+	end;
+
+	profile = table.clone(defaultProfile);
+
+	if #mapName > 3 then
+		profile.Name = 'The ' .. string.sub(mapName, 4, -1);
+		profile.Place = 'the ' .. string.sub(mapName, 4, -1);
+	end;
+
+	return profile;
+end;
+
+local function buildFacilities(destroyedCounts)
+	local parts = {};
+
+	if destroyedCounts[1] > 0 then
+		table.insert(parts, pluralize(destroyedCounts[1], 'house', 'houses'));
+	end;
+
+	if destroyedCounts[2] > 0 then
+		table.insert(parts, pluralize(destroyedCounts[2], 'grocery store', 'grocery stores'));
+	end;
+
+	if destroyedCounts[3] > 0 then
+		table.insert(parts, pluralize(destroyedCounts[3], 'school', 'schools'));
+	end;
+
+	if #parts == 0 then
+		return 'a number of buildings';
+	end;
+
+	return joinList(parts);
+end;
+
+local function generateNews(mapName, strongest, destroyedCounts)
+	local profile = getMapProfile(mapName);
+	local storm = stormNews[strongest] or defaultStormNews;
+
+	local values = {
+		storm = storm.Name,
+		stormLower = storm.Lower,
+		adj = storm.Adjective,
+		kph = tostring(storm.Kph),
+		map = profile.Name,
+		place = profile.Place,
+		settlement = profile.Settlement,
+		folk = profile.Folk,
+		residents = profile.Residents,
+		landmarks = profile.Landmarks,
+		facilities = buildFacilities(destroyedCounts),
+	};
+
+	local title = fillTemplate(titleFormats[random:NextInteger(1, #titleFormats)], values);
+	local description = fillTemplate(descriptionFormats[random:NextInteger(1, #descriptionFormats)], values);
+
+	return title, description;
+end;
+
 local function tween(object, duration, easingStyle, easingDirection, goal)
 	local newTween = tweenService:Create(object, TweenInfo.new(duration, easingStyle, easingDirection), goal);
 
@@ -231,6 +489,15 @@ local function cancelTweens()
 	end;
 
 	activeTweens = {};
+end;
+
+local function resetTablet()
+	newsOverlay.Visible = true;
+
+	shutoffFrame.AnchorPoint = Vector2.new(0.5, 0.5);
+	shutoffFrame.Position = UDim2.fromScale(0.5, 0.5);
+	shutoffFrame.Size = configuration.shutoffFullSize;
+	shutoffFrame.Visible = false;
 end;
 
 local function buildCameraCFrame(height, orientation)
@@ -388,7 +655,11 @@ local function populateReport()
 		frozenElapsed = sessionStart and (os.clock() - sessionStart) or 0;
 	end;
 
-	mapNameLabel.Text = 'The' .. ' ' .. string.sub(workspace.CurrentMap:FindFirstChildOfClass('Model').Name, 4, -1)
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+	local mapModel = currentMap and currentMap:FindFirstChildOfClass('Model');
+	local mapName = mapModel and mapModel.Name or '';
+
+	mapNameLabel.Text = getMapProfile(mapName).Name;
 
 	local strongest = player:GetAttribute('StrongestStorm');
 
@@ -415,6 +686,18 @@ local function populateReport()
 
 		pendingFractions[index] = totals[index] > 0 and destroyedCounts[index] / totals[index] or 0;
 	end;
+
+	if not newsCache then
+		local title, description = generateNews(mapName, strongest, destroyedCounts);
+
+		newsCache = {
+			Title = title,
+			Description = description,
+		};
+	end;
+
+	newsTitleLabel.Text = newsCache.Title;
+	newsDescriptionLabel.Text = newsCache.Description;
 end;
 
 local function fillBars(run)
@@ -464,24 +747,85 @@ end;
 local function slideReportOut()
 	local run = reportRun;
 
-	for index, panel in exitPanels do -- was: in panels
-		task.delay((index - 1) * configuration.panelExitStagger, function()
-			if run ~= reportRun then return end;
+	newsOverlay.Visible = false;
 
-			tween(
-				panel.Object,
-				configuration.panelExitDuration,
-				configuration.panelExitEasingStyle,
-				configuration.panelExitEasingDirection,
-				{
-					Position = panel.Hidden,
-				}
-			);
-		end);
+	shutoffFrame.AnchorPoint = Vector2.new(0.5, 0.5);
+	shutoffFrame.Position = UDim2.fromScale(0.5, 0.5);
+	shutoffFrame.Size = configuration.shutoffFullSize;
+	shutoffFrame.Visible = true;
+
+	local squash = tween(
+		shutoffFrame,
+		configuration.shutoffSquashDuration,
+		configuration.shutoffSquashEasingStyle,
+		configuration.shutoffSquashEasingDirection,
+		{
+			Size = configuration.shutoffLineSize,
+		}
+	);
+
+	squash.Completed:Wait();
+
+	if run ~= reportRun then return end;
+
+	local othersStart = os.clock();
+	local otherCount = 0;
+
+	for _, panel in exitPanels do
+		if panel ~= tabletPanel then
+			otherCount += 1;
+
+			task.delay((otherCount - 1) * configuration.panelExitStagger, function()
+				if run ~= reportRun then return end;
+
+				tween(
+					panel.Object,
+					configuration.panelExitDuration,
+					configuration.panelExitEasingStyle,
+					configuration.panelExitEasingDirection,
+					{
+						Position = panel.Hidden,
+					}
+				);
+			end);
+		end;
 	end;
 
-	task.wait((#panels - 1) * configuration.panelExitStagger + configuration.panelExitDuration);
-	-- rest unchanged
+	local collapse = tween(
+		shutoffFrame,
+		configuration.shutoffCollapseDuration,
+		configuration.shutoffCollapseEasingStyle,
+		configuration.shutoffCollapseEasingDirection,
+		{
+			Size = configuration.shutoffPointSize,
+		}
+	);
+
+	collapse.Completed:Wait();
+
+	if run ~= reportRun then return end;
+
+	local tabletExit = tween(
+		tabletPanel.Object,
+		configuration.panelExitDuration,
+		configuration.panelExitEasingStyle,
+		configuration.panelExitEasingDirection,
+		{
+			Position = tabletPanel.Hidden,
+		}
+	);
+
+	tabletExit.Completed:Wait();
+
+	if run ~= reportRun then return end;
+
+	local remaining = (otherCount - 1) * configuration.panelExitStagger + configuration.panelExitDuration - (os.clock() - othersStart);
+
+	if remaining > 0 then
+		task.wait(remaining);
+	end;
+
+	if run ~= reportRun then return end;
 
 	local fade = tween(
 		reportScreen,
@@ -510,6 +854,7 @@ local function showReport(reopen)
 
 	updateFinishButton();
 	populateReport();
+	resetTablet();
 
 	if not reopen then
 		for _, child in playFrame:GetChildren() do
@@ -579,6 +924,8 @@ local function hideReportVisuals()
 		end;
 	end;
 
+	resetTablet();
+
 	reportScreen.Visible = false;
 	reportScreen.BackgroundTransparency = 1;
 
@@ -590,6 +937,7 @@ local function resetReport()
 
 	reportPending = false;
 	frozenElapsed = nil;
+	newsCache = nil;
 
 	player:SetAttribute('ReportActive', false);
 	player:SetAttribute('SessionParts', 0);
@@ -747,6 +1095,8 @@ for _, panel in panels do
 	panel.Rest = panel.Object.Position;
 	panel.Hidden = offsetPosition(panel.Rest, panel.Direction);
 end;
+
+resetTablet();
 
 reportScreen.Visible = false;
 reportScreen.BackgroundTransparency = 1;
