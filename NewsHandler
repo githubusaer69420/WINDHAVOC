@@ -1,0 +1,170 @@
+local tweenService = game:GetService('TweenService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local players = game:GetService('Players');
+local player = players.LocalPlayer;
+
+local newsGui = script.Parent;
+local news = newsGui:WaitForChild('NewsFrame');
+local newsFrame = news:WaitForChild('News');
+local returnButton = newsFrame:WaitForChild('ReturnButton');
+
+local imageLabel = newsFrame:WaitForChild('ImageLabel');
+local imageCaption = imageLabel:WaitForChild('Caption');
+local descriptionLabel = newsFrame:WaitForChild('Description');
+local titleLabel = newsFrame:WaitForChild('Title');
+local publishedLabel = newsFrame:WaitForChild('Publishedandwritten');
+
+local openNewsEvent = replicatedStorage:WaitForChild('OpenNews');
+local closeNewsEvent = replicatedStorage:WaitForChild('CloseNews');
+
+local configuration = {
+	inDuration = 0.9,
+	inEasingStyle = Enum.EasingStyle.Quint,
+	inEasingDirection = Enum.EasingDirection.Out,
+	outDuration = 0.7,
+	outEasingStyle = Enum.EasingStyle.Cubic,
+	outEasingDirection = Enum.EasingDirection.InOut,
+};
+
+-- Publish format: 'YYYY-MM-DD'
+local newsTable = {
+	{
+		Title = 'Welcome to WINDHAVOC!',
+		Description = [[Hello, player! Welcome to WINDHAVOC, a destruction sandbox for people who LOVE chaos! Watch storms form in real time above the city, then witness buildings collapse, shatter, and scatter debris with their own sounds.
+
+WINDHAVOC is now in PUBLIC BETA! Everyone can play while development continues, so expect new features, improvements, and occasional bugs along the way.
+
+Earn Destruction Points by destroying maps and spend them in the shop to unlock new destruction packs, upgrade your disasters, and purchase bigger maps. From quiet neighborhoods to sprawling cities, there's always something new to destroy!
+
+Don't like a purchase? The refund system gives you back 90% of its original price, letting you experiment with different disasters and upgrades.
+
+Although WINDHAVOC focuses on hurricane damage simulation, it also features other wind disasters, each with unique behaviors and destruction capabilities. Whether you enjoy watching powerful storms tear through cities or experimenting with different disasters, there's plenty to discover.
+
+Thank you for playing WINDHAVOC during its Public Beta! Your feedback helps shape the game's future. Happy destroying!]],
+		Image = 'rbxassetid://106791117021697',
+		ImageCaption = 'The aftermath of The Hamlet after a Category 2 Hurricane.',
+		Publish = '2026-12-05',
+		Author = 'Sj0ppiedep0ppie',
+	},
+};
+
+local monthNames = {
+	'January', 'February', 'March', 'April', 'May', 'June',
+	'July', 'August', 'September', 'October', 'November', 'December',
+};
+
+local function getLatestNews()
+	local latest = nil;
+
+	for _, entry in newsTable do
+		if not latest or entry.Publish > latest.Publish then
+			latest = entry;
+		end;
+	end;
+
+	return latest;
+end;
+
+local function formatPublished(entry)
+	local year, month, day = string.match(entry.Publish, '(%d+)-(%d+)-(%d+)');
+
+	if not year then
+		return 'Published on ' .. entry.Publish .. ' - written by ' .. entry.Author;
+	end;
+
+	return string.format(
+		'Published on %s %d, %s - written by %s',
+		monthNames[tonumber(month)],
+		tonumber(day),
+		year,
+		entry.Author
+	);
+end;
+
+local function displayNews(entry)
+	if not entry then return end;
+
+	titleLabel.Text = entry.Title;
+	descriptionLabel.Text = entry.Description;
+	imageLabel.Image = entry.Image;
+	imageCaption.Text = entry.ImageCaption;
+	publishedLabel.Text = formatPublished(entry);
+end;
+
+displayNews(getLatestNews());
+
+local function getNewsKey(entry)
+	if not entry then return '' end;
+
+	return entry.Publish .. '|' .. entry.Title;
+end;
+
+player:SetAttribute('LatestNewsKey', getNewsKey(getLatestNews()));
+
+local onPosition = newsFrame.Position;
+local offPosition = UDim2.new(
+	onPosition.X.Scale,
+	onPosition.X.Offset,
+	onPosition.Y.Scale + 1,
+	onPosition.Y.Offset
+);
+
+local activeTween = nil;
+local busy = false;
+local shown = false;
+
+local function slide(goalPosition, duration, easingStyle, easingDirection)
+	if activeTween then
+		activeTween:Cancel();
+	end;
+
+	activeTween = tweenService:Create(
+		newsFrame,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{
+			Position = goalPosition,
+		}
+	);
+
+	activeTween:Play();
+
+	return activeTween;
+end;
+
+newsGui.Enabled = true;
+
+newsFrame.Position = offPosition;
+
+openNewsEvent.Event:Connect(function()
+	if shown then return end;
+
+	shown = true;
+	busy = true;
+
+	displayNews(getLatestNews());
+
+	local inTween = slide(onPosition, configuration.inDuration, configuration.inEasingStyle, configuration.inEasingDirection);
+
+	inTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		busy = false;
+	end);
+end);
+
+returnButton.Activated:Connect(function()
+	if busy or not shown then return end;
+
+	busy = true;
+
+	local outTween = slide(offPosition, configuration.outDuration, configuration.outEasingStyle, configuration.outEasingDirection);
+
+	outTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		shown = false;
+		busy = false;
+
+		closeNewsEvent:Fire();
+	end);
+end);
