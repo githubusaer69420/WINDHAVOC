@@ -1,0 +1,797 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local tweenService = game:GetService('TweenService');
+
+local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
+
+local player = players.LocalPlayer;
+
+local playGui = script.Parent;
+local playFrame = playGui:WaitForChild('PlayFrame');
+local reportScreen = playFrame:WaitForChild('ReportScreen');
+local finishButton = playFrame:WaitForChild('FinishButton');
+local spawnFrame = playFrame:WaitForChild('Spawn');
+
+local cameraPart = workspace:WaitForChild('CameraPart');
+local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
+local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
+local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
+
+local bonusObjectivesFrame = reportScreen:WaitForChild('BonusObjectives');
+local partsFrame = reportScreen:WaitForChild('PartsDestroyed');
+local timeFrame = reportScreen:WaitForChild('TimeTaken');
+local stormFrame = reportScreen:WaitForChild('StrongestStorm');
+local tabletFrame = reportScreen:WaitForChild('Tablet');
+local pointsFrame = reportScreen:WaitForChild('PlusDestructionPoints');
+local mapNameLabel = reportScreen:WaitForChild('MapName');
+local mainMenuButton = reportScreen:WaitForChild('MainMenu');
+local rebuildButton = reportScreen:WaitForChild('RebuildMap');
+
+local partsLabel = partsFrame:WaitForChild('NewLabel');
+local timeLabel = timeFrame:WaitForChild('NewLabel');
+local stormLabel = stormFrame:WaitForChild('NewLabel');
+local pointsLabel = pointsFrame:WaitForChild('NewLabel');
+
+local configuration = {
+	backgroundTransparency = 0.45,
+	backgroundFadeDuration = 0.6,
+	otherExitDuration = 0.5,
+	otherExitEasingStyle = Enum.EasingStyle.Quad,
+	otherExitEasingDirection = Enum.EasingDirection.In,
+	panelDuration = 0.7,
+	panelStagger = 0.08,
+	panelEasingStyle = Enum.EasingStyle.Quint,
+	panelEasingDirection = Enum.EasingDirection.Out,
+	panelExitDuration = 0.5,
+	panelExitStagger = 0.04,
+	panelExitEasingStyle = Enum.EasingStyle.Quad,
+	panelExitEasingDirection = Enum.EasingDirection.In,
+	playFrameExitDuration = 0.5,
+	playFrameExitEasingStyle = Enum.EasingStyle.Quad,
+	playFrameExitEasingDirection = Enum.EasingDirection.In,
+	restoreDuration = 0.6,
+	restoreEasingStyle = Enum.EasingStyle.Quint,
+	restoreEasingDirection = Enum.EasingDirection.Out,
+	reopenDelay = 1,
+	offscreenDistance = 1,
+	barFillDuration = 0.8,
+	structureDestroyedThreshold = 0.5,
+	noStormText = 'NONE',
+	noStormColor = Color3.fromRGB(255, 255, 255),
+	lockedTransparency = 0.6,
+	rebuildWait = 1,
+	cameraOutDuration = 1.5,
+	cameraInDuration = 1.5,
+	cameraEasingStyle = Enum.EasingStyle.Quad,
+	cameraEasingDirection = Enum.EasingDirection.InOut,
+	rebuildCameraHeight = 0,
+	rebuildCameraOrientation = Vector3.new(0, 180, 0),
+	playCameraHeight = 45,
+	playCameraOrientation = Vector3.new(-7.5, 180, 0),
+};
+
+local stormDisplay = {
+	TD = {
+		Title = 'TROPICAL DEPRESSION',
+		Color = Color3.fromRGB(94, 186, 255),
+	},
+	TS = {
+		Title = 'TROPICAL STORM',
+		Color = Color3.fromRGB(80, 230, 170),
+	},
+	CAT1 = {
+		Title = 'CAT 1',
+		Color = Color3.fromRGB(255, 235, 100),
+	},
+	CAT2 = {
+		Title = 'CAT 2',
+		Color = Color3.fromRGB(255, 190, 70),
+	},
+	CAT3 = {
+		Title = 'CAT 3',
+		Color = Color3.fromRGB(255, 140, 50),
+	},
+	CAT4 = {
+		Title = 'CAT 4',
+		Color = Color3.fromRGB(255, 80, 60),
+	},
+	CAT5 = {
+		Title = 'CAT 5',
+		Color = Color3.fromRGB(255, 60, 200),
+	},
+};
+
+local structureGroups = {
+	{
+		Patterns = {'house'},
+		BarName = 'HouseBar',
+		LabelName = 'HousesDestroyed',
+	},
+	{
+		Patterns = {'grocery', 'store'},
+		BarName = 'StoreBar',
+		LabelName = 'GroceryStoresDestroyed',
+	},
+	{
+		Patterns = {'school'},
+		BarName = 'SchoolBar',
+		LabelName = 'SchoolsDestroyed',
+	},
+	{
+		Patterns = {'pole'},
+		BarName = 'PoleBar',
+		LabelName = 'PolessDestroyed',
+	},
+	{
+		Patterns = {'tank'},
+		BarName = 'TankBar',
+		LabelName = 'TankssDestroyed',
+	},
+};
+
+local panels = {
+	{
+		Object = bonusObjectivesFrame,
+		Direction = Vector2.new(-1, 0),
+	},
+	{
+		Object = tabletFrame;
+		Direction = Vector2.new(0, -1),
+	},
+	{
+		Object = pointsFrame,
+		Direction = Vector2.new(-1, 0),
+	},
+	{
+		Object = partsFrame,
+		Direction = Vector2.new(-1, 0),
+	},
+	{
+		Object = timeFrame,
+		Direction = Vector2.new(1, 0),
+	},
+	{
+		Object = stormFrame,
+		Direction = Vector2.new(1, 0),
+	},
+	{
+		Object = mapNameLabel,
+		Direction = Vector2.new(0, -1),
+	},
+	{
+		Object = mainMenuButton,
+		Direction = Vector2.new(0, 1),
+	},
+	{
+		Object = rebuildButton,
+		Direction = Vector2.new(0, 1),
+	},
+};
+
+local exitPanels = {
+	panels[1], -- bonus objectives
+	panels[2], -- tablet
+	panels[6], -- strongest storm
+	panels[5], -- time taken
+	panels[4], -- parts destroyed
+	panels[3], -- destruction points
+	panels[7], -- map name
+	panels[8], -- main menu
+	panels[9], -- rebuild
+};
+
+local sessionStart = nil;
+local frozenElapsed = nil;
+local reportShown = false;
+local reportReady = false;
+local reportPending = false;
+local transitioning = false;
+local reportRun = 0;
+local movedObjects = {};
+local activeTweens = {};
+local pendingFractions = {};
+
+local function formatNumber(number)
+	local text = tostring(math.floor(number));
+	local formatted = text:reverse():gsub('(%d%d%d)', '%1,'):reverse();
+
+	if formatted:sub(1, 1) == ',' then
+		formatted = formatted:sub(2);
+	end;
+
+	return formatted;
+end;
+
+local function formatTime(seconds)
+	local total = math.floor(seconds);
+	local hours = total // 3600;
+	local minutes = (total % 3600) // 60;
+	local secs = total % 60;
+
+	if hours > 0 then
+		return string.format('%d:%02d:%02d', hours, minutes, secs);
+	end;
+
+	return string.format('%02d:%02d', minutes, secs);
+end;
+
+local function tween(object, duration, easingStyle, easingDirection, goal)
+	local newTween = tweenService:Create(object, TweenInfo.new(duration, easingStyle, easingDirection), goal);
+
+	table.insert(activeTweens, newTween);
+
+	newTween:Play();
+
+	return newTween;
+end;
+
+local function cancelTweens()
+	for _, activeTween in activeTweens do
+		activeTween:Cancel();
+	end;
+
+	activeTweens = {};
+end;
+
+local function buildCameraCFrame(height, orientation)
+	local position = cameraPart.Position;
+
+	return CFrame.new(position.X, height, position.Z) * CFrame.fromOrientation(
+		math.rad(orientation.X),
+		math.rad(orientation.Y),
+		math.rad(orientation.Z)
+	);
+end;
+
+local function tweenCamera(height, orientation, duration)
+	local cameraTween = tweenService:Create(
+		cameraPart,
+		TweenInfo.new(duration, configuration.cameraEasingStyle, configuration.cameraEasingDirection),
+		{
+			CFrame = buildCameraCFrame(height, orientation),
+		}
+	);
+
+	cameraTween:Play();
+
+	return cameraTween;
+end;
+
+local function updateFinishButton()
+	local locked = player:GetAttribute('TyphoonActive') == true or reportShown;
+
+	finishButton.Active = not locked;
+	finishButton.AutoButtonColor = not locked;
+	finishButton.BackgroundTransparency = locked and configuration.lockedTransparency or 0;
+end;
+
+local function classifyStructure(structureName)
+	local lowered = structureName:lower();
+
+	for index, group in structureGroups do
+		for _, pattern in group.Patterns do
+			if string.find(lowered, pattern, 1, true) then
+				return index;
+			end;
+		end;
+	end;
+
+	return nil;
+end;
+
+local function isStructureDestroyed(structureName)
+	local structureTable = DestructionService.GetStructureTable(structureName);
+
+	if not structureTable then return false end;
+
+	local total = 0;
+	local destroyed = 0;
+
+	for category, records in structureTable do
+		if category ~= 'Foundation' then
+			for _, record in records do
+				total += 1;
+
+				if record.AlreadyDestroyed then
+					destroyed += 1;
+				end;
+			end;
+		end;
+	end;
+
+	if total == 0 then return false end;
+
+	return destroyed / total >= configuration.structureDestroyedThreshold;
+end;
+
+local function countStructures()
+	local totals = {};
+	local destroyedCounts = {};
+
+	for index = 1, #structureGroups do
+		totals[index] = 0;
+		destroyedCounts[index] = 0;
+	end;
+
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	if not currentMap then
+		return totals, destroyedCounts;
+	end;
+
+	for _, container in currentMap:GetChildren() do
+		for _, structure in container:GetChildren() do
+			if structure:IsA('Model') then
+				local groupIndex = classifyStructure(structure.Name);
+
+				if groupIndex then
+					totals[groupIndex] += 1;
+
+					if isStructureDestroyed(structure.Name) then
+						destroyedCounts[groupIndex] += 1;
+					end;
+				end;
+			end;
+		end;
+	end;
+
+	return totals, destroyedCounts;
+end;
+
+local function getExitDirection(object)
+	local frameSize = playFrame.AbsoluteSize;
+	local center = object.AbsolutePosition - playFrame.AbsolutePosition + object.AbsoluteSize / 2;
+	local x = center.X / math.max(frameSize.X, 1);
+	local y = center.Y / math.max(frameSize.Y, 1);
+
+	local options = {
+		{
+			Distance = x,
+			Direction = Vector2.new(-1, 0),
+		},
+		{
+			Distance = 1 - x,
+			Direction = Vector2.new(1, 0),
+		},
+		{
+			Distance = y,
+			Direction = Vector2.new(0, -1),
+		},
+		{
+			Distance = 1 - y,
+			Direction = Vector2.new(0, 1),
+		},
+	};
+
+	local best = options[1];
+
+	for _, option in options do
+		if option.Distance < best.Distance then
+			best = option;
+		end;
+	end;
+
+	return best.Direction;
+end;
+
+local function offsetPosition(position, direction)
+	return UDim2.new(
+		position.X.Scale + direction.X * configuration.offscreenDistance,
+		position.X.Offset,
+		position.Y.Scale + direction.Y * configuration.offscreenDistance,
+		position.Y.Offset
+	);
+end;
+
+local function populateReport()
+	if not frozenElapsed then
+		frozenElapsed = sessionStart and (os.clock() - sessionStart) or 0;
+	end;
+
+	mapNameLabel.Text = 'The' .. ' ' .. string.sub(workspace.CurrentMap:FindFirstChildOfClass('Model').Name, 4, -1)
+
+	local strongest = player:GetAttribute('StrongestStorm');
+
+	partsLabel.Text = formatNumber(player:GetAttribute('SessionParts') or 0);
+	pointsLabel.Text = '+' .. formatNumber(player:GetAttribute('SessionPoints') or 0);
+	timeLabel.Text = formatTime(frozenElapsed);
+
+	local display = strongest and stormDisplay[strongest];
+
+	if display then
+		stormLabel.Text = display.Title;
+		stormLabel.TextColor3 = display.Color;
+	else
+		stormLabel.Text = configuration.noStormText;
+		stormLabel.TextColor3 = configuration.noStormColor;
+	end;
+
+	local totals, destroyedCounts = countStructures();
+
+	for index, group in structureGroups do
+		if group.Label then
+			group.Label.Text = formatNumber(destroyedCounts[index]) .. ' / ' .. formatNumber(totals[index]);
+		end;
+
+		pendingFractions[index] = totals[index] > 0 and destroyedCounts[index] / totals[index] or 0;
+	end;
+end;
+
+local function fillBars(run)
+	if run ~= reportRun then return end;
+
+	for index, group in structureGroups do
+		if group.Infill then
+			tween(
+				group.Infill,
+				configuration.barFillDuration,
+				Enum.EasingStyle.Quad,
+				Enum.EasingDirection.Out,
+				{
+					Size = UDim2.new(pendingFractions[index] or 0, 0, 1, 0),
+				}
+			);
+		end;
+	end;
+end;
+
+local function slidePanelsIn(run)
+	for index, panel in panels do
+		task.delay((index - 1) * configuration.panelStagger, function()
+			if run ~= reportRun then return end;
+
+			tween(
+				panel.Object,
+				configuration.panelDuration,
+				configuration.panelEasingStyle,
+				configuration.panelEasingDirection,
+				{
+					Position = panel.Rest,
+				}
+			);
+		end);
+	end;
+
+	task.delay(configuration.panelDuration + (#panels - 1) * configuration.panelStagger, function()
+		if run ~= reportRun then return end;
+
+		reportReady = true;
+
+		fillBars(run);
+	end);
+end;
+
+local function slideReportOut()
+	local run = reportRun;
+
+	for index, panel in exitPanels do -- was: in panels
+		task.delay((index - 1) * configuration.panelExitStagger, function()
+			if run ~= reportRun then return end;
+
+			tween(
+				panel.Object,
+				configuration.panelExitDuration,
+				configuration.panelExitEasingStyle,
+				configuration.panelExitEasingDirection,
+				{
+					Position = panel.Hidden,
+				}
+			);
+		end);
+	end;
+
+	task.wait((#panels - 1) * configuration.panelExitStagger + configuration.panelExitDuration);
+	-- rest unchanged
+
+	local fade = tween(
+		reportScreen,
+		configuration.backgroundFadeDuration,
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.Out,
+		{
+			BackgroundTransparency = 1,
+		}
+	);
+
+	fade.Completed:Wait();
+end;
+
+local function showReport(reopen)
+	if reportShown then return end;
+	if player:GetAttribute('TyphoonActive') == true then return end;
+
+	reportShown = true;
+	reportReady = false;
+	reportRun += 1;
+
+	player:SetAttribute('ReportActive', true);
+
+	local run = reportRun;
+
+	updateFinishButton();
+	populateReport();
+
+	if not reopen then
+		for _, child in playFrame:GetChildren() do
+			if child:IsA('GuiObject') and child ~= reportScreen and child ~= spawnFrame and child.Visible then
+				local rest = child.Position;
+
+				movedObjects[child] = rest;
+
+				tween(
+					child,
+					configuration.otherExitDuration,
+					configuration.otherExitEasingStyle,
+					configuration.otherExitEasingDirection,
+					{
+						Position = offsetPosition(rest, getExitDirection(child)),
+					}
+				);
+			end;
+		end;
+	end;
+
+	for _, panel in panels do
+		panel.Object.Position = panel.Hidden;
+	end;
+
+	for _, group in structureGroups do
+		if group.Infill then
+			group.Infill.Size = UDim2.new(0, 0, 1, 0);
+		end;
+	end;
+
+	reportScreen.BackgroundTransparency = 1;
+	reportScreen.Visible = true;
+
+	local fade = tween(
+		reportScreen,
+		configuration.backgroundFadeDuration,
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.Out,
+		{
+			BackgroundTransparency = configuration.backgroundTransparency,
+		}
+	);
+
+	fade.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+		if run ~= reportRun then return end;
+
+		slidePanelsIn(run);
+	end);
+end;
+
+local function hideReportVisuals()
+	reportRun += 1;
+	reportShown = false;
+	reportReady = false;
+
+	cancelTweens();
+
+	for _, panel in panels do
+		panel.Object.Position = panel.Rest;
+	end;
+
+	for _, group in structureGroups do
+		if group.Infill then
+			group.Infill.Size = UDim2.new(0, 0, 1, 0);
+		end;
+	end;
+
+	reportScreen.Visible = false;
+	reportScreen.BackgroundTransparency = 1;
+
+	updateFinishButton();
+end;
+
+local function resetReport()
+	hideReportVisuals();
+
+	reportPending = false;
+	frozenElapsed = nil;
+
+	player:SetAttribute('ReportActive', false);
+	player:SetAttribute('SessionParts', 0);
+	player:SetAttribute('SessionPoints', 0);
+	player:SetAttribute('StrongestStorm', nil);
+end;
+
+local function resetSession()
+	sessionStart = nil;
+
+	resetReport();
+
+	for object, rest in movedObjects do
+		object.Position = rest;
+	end;
+
+	movedObjects = {};
+end;
+
+local function restorePlayUi()
+	for object, rest in movedObjects do
+		tween(
+			object,
+			configuration.restoreDuration,
+			configuration.restoreEasingStyle,
+			configuration.restoreEasingDirection,
+			{
+				Position = rest,
+			}
+		);
+	end;
+
+	movedObjects = {};
+end;
+
+local debrisFolderName = 'Debris';
+
+local function replaceMap()
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	if not currentMap then return false end;
+
+	local templates = {};
+
+	for _, child in currentMap:GetChildren() do
+		if child.Name ~= debrisFolderName then
+			local template = replicatedStorage:FindFirstChild(child.Name);
+
+			if not template then
+				warn('Report Handler: no map named ' .. child.Name .. ' found in ReplicatedStorage');
+
+				return false;
+			end;
+
+			table.insert(templates, template);
+		end;
+	end;
+
+	DestructionService.Reset();
+
+	for _, child in currentMap:GetChildren() do
+		if child.Name == debrisFolderName then
+			child:ClearAllChildren();
+		else
+			child:Destroy();
+		end;
+	end;
+
+	for _, template in templates do
+		local clone = template:Clone();
+
+		clone.Parent = currentMap;
+	end;
+
+	return true;
+end;
+
+local function goToMainMenu()
+	if not reportReady or transitioning then return end;
+
+	transitioning = true;
+	reportReady = false;
+
+	slideReportOut();
+
+	local onPosition = playFrame.Position;
+	local offPosition = UDim2.new(
+		onPosition.X.Scale,
+		onPosition.X.Offset,
+		onPosition.Y.Scale - 1,
+		onPosition.Y.Offset
+	);
+
+	local outTween = tween(
+		playFrame,
+		configuration.playFrameExitDuration,
+		configuration.playFrameExitEasingStyle,
+		configuration.playFrameExitEasingDirection,
+		{
+			Position = offPosition,
+		}
+	);
+
+	outTween.Completed:Wait();
+
+	reportPending = true;
+
+	returnToMenuEvent:Fire();
+
+	transitioning = false;
+end;
+
+local function rebuildMap()
+	if not reportReady or transitioning then return end;
+
+	transitioning = true;
+	reportReady = false;
+
+	cameraControlEvent:Fire(false);
+
+	slideReportOut();
+
+	local cameraOut = tweenCamera(
+		configuration.rebuildCameraHeight,
+		configuration.rebuildCameraOrientation,
+		configuration.cameraOutDuration
+	);
+
+	cameraOut.Completed:Wait();
+
+	task.wait(configuration.rebuildWait);
+
+	replaceMap();
+
+	local cameraIn = tweenCamera(
+		configuration.playCameraHeight,
+		configuration.playCameraOrientation,
+		configuration.cameraInDuration
+	);
+
+	resetReport();
+
+	sessionStart = os.clock();
+
+	restorePlayUi();
+
+	cameraIn.Completed:Wait();
+
+	cameraControlEvent:Fire(true);
+
+	transitioning = false;
+end;
+
+for _, panel in panels do
+	panel.Rest = panel.Object.Position;
+	panel.Hidden = offsetPosition(panel.Rest, panel.Direction);
+end;
+
+reportScreen.Visible = false;
+reportScreen.BackgroundTransparency = 1;
+
+player:SetAttribute('SessionParts', 0);
+player:SetAttribute('SessionPoints', 0);
+
+updateFinishButton();
+
+player:GetAttributeChangedSignal('TyphoonActive'):Connect(function()
+	updateFinishButton();
+
+	if player:GetAttribute('TyphoonActive') == true then return end;
+	if player:GetAttribute('MapFullyDestroyed') ~= true then return end;
+
+	showReport(false);
+end);
+
+startPlayEvent.Event:Connect(function()
+	if reportPending then
+		task.delay(configuration.reopenDelay, function()
+			if not reportPending then return end;
+
+			showReport(true);
+		end);
+
+		return;
+	end;
+
+	sessionStart = os.clock();
+end);
+
+returnToMenuEvent.Event:Connect(function()
+	if reportPending then
+		hideReportVisuals();
+
+		return;
+	end;
+
+	resetSession();
+end);
+
+finishButton.Activated:Connect(function()
+	showReport(false);
+end);
+
+mainMenuButton.Activated:Connect(goToMainMenu);
+rebuildButton.Activated:Connect(rebuildMap);
