@@ -1,0 +1,96 @@
+local tweenService = game:GetService('TweenService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+
+local settingsGui = script.Parent;
+local settingsFrame = settingsGui:WaitForChild('SettingsFrame');
+local settings = settingsFrame:WaitForChild('Settings');
+local returnButton = settings:WaitForChild('ReturnButton');
+
+local openSettingsEvent = replicatedStorage:WaitForChild('OpenSettings');
+local closeSettingsEvent = replicatedStorage:WaitForChild('CloseSettings');
+
+local configuration = {
+	inDuration = 0.9,
+	inEasingStyle = Enum.EasingStyle.Quint,
+	inEasingDirection = Enum.EasingDirection.Out,
+	outDuration = 0.7,
+	outEasingStyle = Enum.EasingStyle.Cubic,
+	outEasingDirection = Enum.EasingDirection.InOut,
+};
+
+local onPosition = settings.Position;
+local offPosition = UDim2.new(
+	onPosition.X.Scale - 1,
+	onPosition.X.Offset,
+	onPosition.Y.Scale,
+	onPosition.Y.Offset
+);
+
+local activeTween = nil;
+local busy = false;
+local shown = false;
+local activeTween = nil;
+local busy = false;
+local shown = false;
+local openedFrom = nil;
+
+local function slide(goalPosition, duration, easingStyle, easingDirection)
+	if activeTween then
+		activeTween:Cancel();
+	end;
+
+	activeTween = tweenService:Create(
+		settings,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{
+			Position = goalPosition,
+		}
+	);
+
+	activeTween:Play();
+
+	return activeTween;
+end;
+
+settingsGui.Enabled = true;
+
+settings.Position = offPosition;
+
+openSettingsEvent.Event:Connect(function(source)
+	if shown then return end;
+
+	shown = true;
+	busy = true;
+	openedFrom = source;
+
+	local inTween = slide(onPosition, configuration.inDuration, configuration.inEasingStyle, configuration.inEasingDirection);
+
+	inTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		busy = false;
+	end);
+end);
+
+returnButton.Activated:Connect(function()
+	if busy or not shown then return end;
+
+	busy = true;
+
+	local outTween = slide(offPosition, configuration.outDuration, configuration.outEasingStyle, configuration.outEasingDirection);
+
+	outTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		local source = openedFrom;
+
+		openedFrom = nil;
+		shown = false;
+		busy = false;
+
+		-- opened from the play frame: only the settings frame closes
+		if source == 'Play' then return end;
+
+		closeSettingsEvent:Fire();
+	end);
+end);
