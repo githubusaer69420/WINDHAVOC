@@ -14,7 +14,9 @@ local effectsFolder = workspace:WaitForChild('Effects');
 local configuration = {
 	duration = 90,
 	tickRate = 0.1,
-	baseDamage = 4,
+	baseDamage = 7,
+	destroysPerTick = 5,
+	destroyCapExponent = 4,
 	damageExponent = 1,
 	minExcess = 0.03,
 	maxExcess = 3,
@@ -800,7 +802,14 @@ local function execute()
 		local stormTurbulence = 1 + math.noise(elapsed * 0.5, globalSeed, 0) * configuration.stormTurbulenceAmount;
 		local peakWind = 0;
 
-		for _, structure in structures do
+		local destroyedThisTick = 0;
+		local tickCap = math.max(1, math.ceil(configuration.destroysPerTick * damageScale ^ configuration.destroyCapExponent));
+		local backlogged = DestructionService.GetPendingCount() >= DestructionService.configuration.throttle.maxPendingForDamage;
+		local structureCount = #structures;
+		local structureStart = math.random(1, math.max(structureCount, 1));
+
+		for structureOffset = 0, structureCount - 1 do
+			local structure = structures[(structureStart + structureOffset - 1) % structureCount + 1];
 			local localProgress = math.clamp((elapsed - structure.Offset) / activeDuration, 0, 1);
 			local envelope = math.sin(localProgress * math.pi) ^ 1.6;
 			local localTurbulence = 1 + math.noise(elapsed * 0.8, structure.Seed, 0) * configuration.localTurbulenceAmount;
@@ -812,11 +821,16 @@ local function execute()
 				peakWind = wind;
 			end;
 
-			if wind > configuration.minWind then
+			if wind > configuration.minWind and not backlogged and destroyedThisTick < tickCap then
 				local structureName = structure.Model.Name;
 				local loadScales = DestructionService.GetLoadScales(structureName);
+				local partCount = #structure.Parts;
+				local partStart = math.random(1, math.max(partCount, 1));
 
-				for _, entry in structure.Parts do
+				for partOffset = 0, partCount - 1 do
+					if destroyedThisTick >= tickCap then break end;
+
+					local entry = structure.Parts[(partStart + partOffset - 1) % partCount + 1];
 					local effectiveWind = wind * (loadScales[entry.Category] or 1);
 
 					if effectiveWind > entry.Threshold then
@@ -836,15 +850,14 @@ local function execute()
 									* (0.5 + math.random())
 									* damageScale;
 
-								task.spawn(function()
-									local result = DestructionService.TakeDamage(structure.Model, entry.PartName, damage);
+								local result = DestructionService.TakeDamage(structure.Model, entry.PartName, damage);
 
-									if result == 'Destroyed' then
-										totalDestroyed += 1;
+								if result == 'Destroyed' then
+									totalDestroyed += 1;
+									destroyedThisTick += 1;
 
-										debugPrint('parts destroyed', totalDestroyed);
-									end;
-								end);
+									debugPrint('parts destroyed', totalDestroyed);
+								end;
 							end;
 						end;
 					end;
