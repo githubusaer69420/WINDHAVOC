@@ -1,0 +1,1084 @@
+local DestructionService = {};
+
+local runService = game:GetService('RunService');
+
+local DebrisService = require(game:GetService('ReplicatedStorage'):WaitForChild('DebrisService'));
+local SoundService = require(game:GetService('ReplicatedStorage'):WaitForChild('SoundService'));
+
+local configuration = {
+	maxHealthTable = {
+		Foundation = math.huge,
+		Roof = 150,
+		Walls = 320,
+		Windows = 55,
+		Doors = 75,
+		Decorations = 25,
+		Glass = 12,
+	},
+	healthVariance = 0.18,
+	sizeExponent = {
+		Roof = 0.4,
+		Walls = 0.4,
+		Windows = -0.4,
+		Doors = 0.3,
+		Decorations = -0.5,
+		Glass = -0.6,
+	},
+	sizeFactorMin = 0.6,
+	sizeFactorMax = 1.6,
+	weakening = 1,
+	damagedRatio = 0.6,
+	criticalRatio = 0.25,
+	cascade = {
+		breachRoofLoad = 0.5,
+		roofLossWallLoad = 0.25,
+	},
+	wires = {
+		structurePattern = 'pole',
+		segments = 6,
+		minThickness = 0.15,
+		maxSag = 6,
+		lifetime = 120,
+		folderName = 'WireSegments',
+		poleFallStaggerMin = 0.2,
+		poleFallStaggerMax = 1.5,
+		soundCategory = 'Wires',
+		snapDistance = 50,
+		snapTimeout = 8,
+		snapCheckInterval = 0.05,
+		rattleStartWind = 0.1,
+		rattleFullWind = 0.45,
+		swayAmplitude = 0.9,
+		rattleAmplitude = 0.35,
+		swayFrequency = 1.2,
+		rattleFrequency = 9,
+		rattleEaseSpeed = 2,
+		rattleMinAmount = 0.01,
+		updateInterval = 0.033,
+	},
+	soundGroupName = 'Destruction',
+	allowDebugPrints = false,
+	collapse = {
+		wallRatio = 0.3,
+		wallRatioVariance = 0.1,
+		staggerMin = 0.15,
+		staggerMax = 1.2,
+	},
+	support = {
+		touchTolerance = 0.3,
+		groundTolerance = 1,
+		checkInterval = 0.25,
+		staggerMin = 0.1,
+		staggerMax = 0.7,
+	},
+};
+
+local healthTable = {};
+local partIndex = {};
+local structureState = {};
+local initializedStructures = {};
+local supportGraphs = {};
+local dirtyStructures = {};
+local supportsLeft = {};
+local supportCollapsed = {};
+local wireGroups = {};
+local wireWindProvider = nil;
+local initializedModels = setmetatable({}, {__mode = 'k'});
+local convertedContainers = setmetatable({}, {__mode = 'k'});
+local wireSupports = setmetatable({}, {__mode = 'k'});
+local supportOwners = setmetatable({}, {__mode = 'k'});
+local emptyScales = {};
+
+local destroyRecordPart;
+
+local function debugPrint(...)
+	if not configuration.allowDebugPrints then return end;
+
+	local arguments = table.pack(...);
+
+	for i = 1, arguments.n do
+		arguments[i] = tostring(arguments[i]);
+	end;
+
+	print('Destruction Service DEBUG PRINT: ' .. table.concat(arguments, ' '));
+end;
+
+local function isPoleStructure(structureName)
+	return string.find(structureName:lower(), configuration.wires.structurePattern, 1, true) ~= nil;
+end;
+
+local function getCategory(part)
+	if part.Material == Enum.Material.Glass then
+		return 'Glass';
+	end;
+
+	return part.Parent.Name;
+end;
+
+local function getFaceArea(part)
+	local size = part.Size;
+	local smallest = math.max(math.min(size.X, size.Y, size.Z), 0.01);
+
+	return size.X * size.Y * size.Z / smallest;
+end;
+
+local function countRecords(subTable)
+	local count = 0;
+
+	for _ in subTable do
+		count += 1;
+	end;
+
+	return count;
+end;
+
+local function registerLoss(record)
+	local state = structureState[record.Structure];
+
+	if not state then return end;
+
+	local category = record.DerivesFrom;
+
+	if category == 'Windows' or category == 'Doors' or category == 'Glass' then
+		state.OpeningsLost += 1;
+
+		if state.OpeningTotal > 0 then
+			local breach = math.sqrt(math.min(state.OpeningsLost / state.OpeningTotal, 1));
+
+			state.Scales.Roof = 1 + configuration.cascade.breachRoofLoad * breach;
+		end;
+	elseif category == 'Roof' then
+		state.RoofLost += 1;
+
+		if state.RoofTotal > 0 then
+			local exposure = math.min(state.RoofLost / state.RoofTotal, 1);
+
+			state.Scales.Walls = 1 + configuration.cascade.roofLossWallLoad * exposure;
+		end;
+	end;
+end;
+
+local function applyWirePose(group, amount, timeValue)
+	local settings = configuration.wires;
+	local points = group.Points;
+	local segments = group.Segments;
+	local count = #segments;
+	local displaced = {points[1]};
+
+	for index = 2, count do
+		local t = (index - 1) / count;
+		local envelope = math.sin(t * math.pi);
+		local seed = group.Seed + index * 1.7;
+		local swayLateral = math.noise(timeValue * settings.swayFrequency, seed, 0) * 2;
+		local swayVertical = math.noise(timeValue * settings.swayFrequency, seed, 5) * 2;
+		local rattleLateral = math.noise(timeValue * settings.rattleFrequency, seed, 10) * 2;
+		local rattleVertical = math.noise(timeValue * settings.rattleFrequency, seed, 15) * 2;
+
+		local offset = Vector3.new(
+			0,
+			swayVertical * settings.swayAmplitude * 0.6 + rattleVertical * settings.rattleAmplitude,
+			swayLateral * settings.swayAmplitude + rattleLateral * settings.rattleAmplitude
+		) * amount * envelope;
+
+		displaced[index] = points[index] + offset;
+	end;
+
+	displaced[count + 1] = points[count + 1];
+
+	for index = 1, count do
+		local segment = segments[index];
+
+		if segment.Parent then
+			local startPoint = displaced[index];
+			local endPoint = displaced[index + 1];
+			local length = (endPoint - startPoint).Magnitude;
+
+			if length > 0.01 then
+				segment.Size = Vector3.new(length + group.Thickness * 0.5, group.Thickness, group.Thickness);
+				segment.CFrame = CFrame.lookAt((startPoint + endPoint) / 2, endPoint) * CFrame.Angles(0, math.rad(90), 0);
+			end;
+		end;
+	end;
+end;
+
+local function restoreWire(group)
+	applyWirePose(group, 0, 0);
+
+	group.Amount = 0;
+	group.Rattling = false;
+end;
+
+local function updateWires(deltaTime)
+	if not wireWindProvider then return end;
+	if #wireGroups == 0 then return end;
+
+	local settings = configuration.wires;
+	local now = os.clock();
+	local alpha = 1 - math.exp(-settings.rattleEaseSpeed * deltaTime);
+	local range = math.max(settings.rattleFullWind - settings.rattleStartWind, 0.001);
+
+	for index = #wireGroups, 1, -1 do
+		local group = wireGroups[index];
+		local firstSegment = group.Segments[1];
+
+		if group.Active or group.Finished or not firstSegment or not firstSegment.Parent then
+			table.remove(wireGroups, index);
+		else
+			local wind = wireWindProvider(group.Center);
+			local target = math.clamp((wind - settings.rattleStartWind) / range, 0, 1);
+
+			group.Amount += (target - group.Amount) * alpha;
+
+			if group.Amount > settings.rattleMinAmount then
+				group.Rattling = true;
+
+				applyWirePose(group, group.Amount, now);
+			elseif group.Rattling then
+				restoreWire(group);
+			end;
+		end;
+	end;
+end;
+
+local wireAccumulator = 0;
+
+runService.Heartbeat:Connect(function(deltaTime)
+	wireAccumulator += deltaTime;
+
+	if wireAccumulator < configuration.wires.updateInterval then return end;
+
+	local step = wireAccumulator;
+
+	wireAccumulator = 0;
+
+	updateWires(step);
+end);
+
+local function linkWire(group)
+	if group.Linked then return end;
+
+	group.Linked = true;
+
+	local segments = group.Segments;
+
+	for index = 1, #segments - 1 do
+		local current = segments[index];
+		local following = segments[index + 1];
+		local joint = group.Points[index + 1];
+
+		local attachmentA = Instance.new('Attachment');
+
+		attachmentA.CFrame = CFrame.new(current.CFrame:PointToObjectSpace(joint));
+		attachmentA.Parent = current;
+
+		local attachmentB = Instance.new('Attachment');
+
+		attachmentB.CFrame = CFrame.new(following.CFrame:PointToObjectSpace(joint));
+		attachmentB.Parent = following;
+
+		local socket = Instance.new('BallSocketConstraint');
+
+		socket.Attachment0 = attachmentA;
+		socket.Attachment1 = attachmentB;
+		socket.Parent = current;
+
+		local noCollide = Instance.new('NoCollisionConstraint');
+
+		noCollide.Part0 = current;
+		noCollide.Part1 = following;
+		noCollide.Parent = current;
+	end;
+
+	for _, segment in segments do
+		segment.CanCollide = true;
+	end;
+end;
+
+local function clearTether(endState)
+	if endState.Socket then
+		endState.Socket:Destroy();
+
+		endState.Socket = nil;
+	end;
+
+	if endState.NoCollide then
+		endState.NoCollide:Destroy();
+
+		endState.NoCollide = nil;
+	end;
+
+	if endState.SegmentAttachment then
+		endState.SegmentAttachment:Destroy();
+
+		endState.SegmentAttachment = nil;
+	end;
+
+	if endState.AnchorAttachment then
+		endState.AnchorAttachment:Destroy();
+
+		endState.AnchorAttachment = nil;
+	end;
+end;
+
+local function createTether(endState, anchorPart)
+	clearTether(endState);
+
+	local segment = endState.Segment;
+	local worldPoint = segment.CFrame:PointToWorldSpace(endState.LocalPoint);
+
+	local segmentAttachment = Instance.new('Attachment');
+
+	segmentAttachment.CFrame = CFrame.new(endState.LocalPoint);
+	segmentAttachment.Parent = segment;
+
+	local anchorAttachment = Instance.new('Attachment');
+
+	anchorAttachment.CFrame = CFrame.new(anchorPart.CFrame:PointToObjectSpace(worldPoint));
+	anchorAttachment.Parent = anchorPart;
+
+	local socket = Instance.new('BallSocketConstraint');
+
+	socket.Attachment0 = segmentAttachment;
+	socket.Attachment1 = anchorAttachment;
+	socket.Parent = segment;
+
+	local noCollide = Instance.new('NoCollisionConstraint');
+
+	noCollide.Part0 = segment;
+	noCollide.Part1 = anchorPart;
+	noCollide.Parent = segment;
+
+	endState.Socket = socket;
+	endState.NoCollide = noCollide;
+	endState.SegmentAttachment = segmentAttachment;
+	endState.AnchorAttachment = anchorAttachment;
+end;
+
+local function activateWire(group, lostPart)
+	if group.Active then return end;
+
+	group.Active = true;
+
+	restoreWire(group);
+	linkWire(group);
+
+	for part, endState in group.Ends do
+		if part ~= lostPart and endState.State == 'Intact' and part.Parent then
+			createTether(endState, part);
+		end;
+	end;
+
+	for _, segment in group.Segments do
+		segment.Anchored = false;
+	end;
+
+	debugPrint('wire activated and is now physical');
+end;
+
+local function finishWire(group)
+	if group.Finished then return end;
+
+	group.Finished = true;
+
+	activateWire(group, nil);
+
+	for _, segment in group.Segments do
+		segment.Anchored = false;
+
+		DebrisService.RunVelocity(segment);
+	end;
+
+	task.delay(configuration.wires.lifetime, function()
+		for _, segment in group.Segments do
+			if segment.Parent then
+				segment:Destroy();
+			end;
+		end;
+	end);
+
+	debugPrint('wire fully snapped and is flying away');
+end;
+
+local function releaseEnd(group, lostPart)
+	local endState = group.Ends[lostPart];
+
+	if not endState or endState.State == 'Released' then return end;
+
+	local detachPoint = endState.Segment.CFrame:PointToWorldSpace(endState.LocalPoint);
+
+	clearTether(endState);
+
+	endState.State = 'Released';
+
+	group.Remaining -= 1;
+
+	SoundService.PlaySoundAtPosition(configuration.wires.soundCategory, detachPoint, configuration.soundGroupName);
+
+	if group.Remaining <= 0 then
+		finishWire(group);
+	end;
+end;
+
+local function followSupportDebris(group, lostPart, debrisPart, origin)
+	local endState = group.Ends[lostPart];
+
+	if not endState or endState.State == 'Released' then return end;
+
+	activateWire(group, lostPart);
+
+	createTether(endState, debrisPart);
+
+	endState.State = 'Tethered';
+
+	task.spawn(function()
+		local startTime = os.clock();
+
+		while true do
+			if not debrisPart or not debrisPart.Parent then break end;
+			if (debrisPart.Position - origin).Magnitude >= configuration.wires.snapDistance then break end;
+			if os.clock() - startTime >= configuration.wires.snapTimeout then break end;
+
+			task.wait(configuration.wires.snapCheckInterval);
+		end;
+
+		releaseEnd(group, lostPart);
+	end);
+end;
+
+local function collapseStructure(structureName)
+	if supportCollapsed[structureName] then return end;
+
+	supportCollapsed[structureName] = true;
+
+	local structureTable = healthTable[structureName];
+
+	if not structureTable then return end;
+
+	debugPrint(structureName, 'lost all wire supports and is falling apart');
+
+	for category, records in structureTable do
+		if category ~= 'Foundation' then
+			for _, record in records do
+				if not record.AlreadyDestroyed then
+					record.Health = 0;
+					record.Status = 'Destroyed';
+					record.AlreadyDestroyed = true;
+
+					registerLoss(record);
+
+					task.delay(
+						configuration.wires.poleFallStaggerMin + math.random() * (configuration.wires.poleFallStaggerMax - configuration.wires.poleFallStaggerMin),
+						destroyRecordPart,
+						record
+					);
+				end;
+			end;
+		end;
+	end;
+
+	dirtyStructures[structureName] = true;
+end;
+
+destroyRecordPart = function(record)
+	local part = record.Part;
+	local groups = nil;
+
+	if part then
+		groups = wireSupports[part];
+
+		if groups then
+			wireSupports[part] = nil;
+		end;
+
+		local ownerName = supportOwners[part];
+
+		if ownerName then
+			supportOwners[part] = nil;
+
+			supportsLeft[ownerName] -= 1;
+
+			if supportsLeft[ownerName] <= 0 then
+				collapseStructure(ownerName);
+			end;
+		end;
+	end;
+
+	if not part or not part.Parent then
+		if groups then
+			for _, group in groups do
+				activateWire(group, part);
+				releaseEnd(group, part);
+			end;
+		end;
+
+		return;
+	end;
+
+	local origin = part.Position;
+
+	SoundService.PlaySoundAtPosition(record.DerivesFrom, origin, configuration.soundGroupName);
+
+	local debrisPart = DebrisService.DestroyPart(part);
+
+	if groups then
+		for _, group in groups do
+			if debrisPart then
+				followSupportDebris(group, part, debrisPart, origin);
+			else
+				activateWire(group, part);
+				releaseEnd(group, part);
+			end;
+		end;
+	end;
+end;
+
+local function collapseRoof(structureName)
+	local state = structureState[structureName];
+	local structureTable = healthTable[structureName];
+
+	if not state or not structureTable or state.Collapsed then return end;
+
+	state.Collapsed = true;
+
+	debugPrint(structureName, 'is collapsing');
+
+	for _, record in structureTable.Roof do
+		if not record.AlreadyDestroyed then
+			record.Health = 0;
+			record.Status = 'Destroyed';
+			record.AlreadyDestroyed = true;
+
+			registerLoss(record);
+
+			task.delay(
+				configuration.collapse.staggerMin + math.random() * (configuration.collapse.staggerMax - configuration.collapse.staggerMin),
+				destroyRecordPart,
+				record
+			);
+		end;
+	end;
+
+	dirtyStructures[structureName] = true;
+end;
+
+local function onWallLost(structureName)
+	local state = structureState[structureName];
+
+	if not state or state.Collapsed or state.WallTotal == 0 then return end;
+
+	state.WallsLeft -= 1;
+
+	if state.WallsLeft / state.WallTotal <= state.CollapseRatio then
+		collapseRoof(structureName);
+	end;
+end;
+
+local function getOwnerStructure(attachment, container)
+	if not attachment then return nil end;
+
+	local current = attachment.Parent;
+
+	while current and current.Parent ~= container do
+		current = current.Parent;
+	end;
+
+	if current and current:IsA('Model') then
+		return current;
+	end;
+
+	return nil;
+end;
+
+local function buildWire(rope, container)
+	local attachmentA = rope.Attachment0;
+	local attachmentB = rope.Attachment1;
+
+	if not attachmentA or not attachmentB then return end;
+
+	local partA = attachmentA.Parent;
+	local partB = attachmentB.Parent;
+
+	if not partA or not partB then return end;
+	if not partA:IsA('BasePart') or not partB:IsA('BasePart') then return end;
+
+	local ownerA = getOwnerStructure(attachmentA, container);
+	local ownerB = getOwnerStructure(attachmentB, container);
+	local owner = ownerA or ownerB;
+
+	if not owner then return end;
+
+	local settings = configuration.wires;
+	local startPoint = attachmentA.WorldPosition;
+	local endPoint = attachmentB.WorldPosition;
+	local distance = (endPoint - startPoint).Magnitude;
+
+	if distance < 0.5 then return end;
+
+	local slack = math.max(rope.Length - distance, 0);
+	local sag = math.min(math.sqrt(3 * distance * slack / 8), settings.maxSag);
+	local thickness = math.max(rope.Thickness, settings.minThickness);
+	local color = rope.Color.Color;
+
+	local folder = owner:FindFirstChild(settings.folderName);
+
+	if not folder then
+		folder = Instance.new('Folder');
+		folder.Name = settings.folderName;
+		folder.Parent = owner;
+	end;
+
+	local group = {
+		Segments = {},
+		Points = {startPoint},
+		Ends = {},
+		Remaining = 0,
+		Linked = false,
+		Active = false,
+		Finished = false,
+		Thickness = thickness,
+		Seed = math.random(1, 10000),
+		Amount = 0,
+		Rattling = false,
+		Center = (startPoint + endPoint) / 2,
+	};
+
+	local previous = startPoint;
+
+	for index = 1, settings.segments do
+		local t = index / settings.segments;
+		local point = startPoint:Lerp(endPoint, t) - Vector3.new(0, 4 * sag * t * (1 - t), 0);
+		local length = (point - previous).Magnitude;
+
+		local part = Instance.new('Part');
+
+		part.Name = 'Wire';
+		part.Shape = Enum.PartType.Cylinder;
+		part.Size = Vector3.new(length + thickness * 0.5, thickness, thickness);
+		part.CFrame = CFrame.lookAt((previous + point) / 2, point) * CFrame.Angles(0, math.rad(90), 0);
+		part.Color = color;
+		part.Material = Enum.Material.SmoothPlastic;
+		part.Anchored = true;
+		part.CanCollide = false;
+		part.CastShadow = false;
+		part.Parent = folder;
+
+		table.insert(group.Segments, part);
+		table.insert(group.Points, point);
+
+		previous = point;
+	end;
+
+	for index, support in {partA, partB} do
+		if not group.Ends[support] then
+			local isStart = index == 1;
+			local segment = isStart and group.Segments[1] or group.Segments[#group.Segments];
+			local point = isStart and group.Points[1] or group.Points[#group.Points];
+
+			group.Ends[support] = {
+				Part = support,
+				Segment = segment,
+				LocalPoint = segment.CFrame:PointToObjectSpace(point),
+				State = 'Intact',
+				Socket = nil,
+				NoCollide = nil,
+				SegmentAttachment = nil,
+				AnchorAttachment = nil,
+			};
+
+			group.Remaining += 1;
+
+			wireSupports[support] = wireSupports[support] or {};
+
+			table.insert(wireSupports[support], group);
+
+			local supportOwner = if support == partA then ownerA else ownerB;
+
+			if supportOwner and isPoleStructure(supportOwner.Name) and not supportOwners[support] then
+				supportOwners[support] = supportOwner.Name;
+				supportsLeft[supportOwner.Name] = (supportsLeft[supportOwner.Name] or 0) + 1;
+			end;
+		end;
+	end;
+
+	table.insert(wireGroups, group);
+
+	rope:Destroy();
+end;
+
+local function convertContainerRopes(container)
+	if not container or convertedContainers[container] then return end;
+
+	convertedContainers[container] = true;
+
+	local ropes = {};
+
+	for _, descendant in container:GetDescendants() do
+		if descendant:IsA('RopeConstraint') then
+			table.insert(ropes, descendant);
+		end;
+	end;
+
+	for _, rope in ropes do
+		buildWire(rope, container);
+	end;
+
+	debugPrint('converted', #ropes, 'rope constraints into wire parts');
+end;
+
+local function getBottomY(part)
+	local cf = part.CFrame;
+	local size = part.Size;
+
+	local halfHeight = (
+		math.abs(cf.RightVector.Y) * size.X
+			+ math.abs(cf.UpVector.Y) * size.Y
+			+ math.abs(cf.LookVector.Y) * size.Z
+	) / 2;
+
+	return part.Position.Y - halfHeight;
+end;
+
+local function findFloating(structureName)
+	local graph = supportGraphs[structureName];
+
+	if not graph then return {} end;
+
+	local reached = {};
+	local queue = {};
+
+	for _, root in graph.Roots do
+		if not root.AlreadyDestroyed then
+			reached[root] = true;
+			table.insert(queue, root);
+		end;
+	end;
+
+	local head = 1;
+
+	while head <= #queue do
+		local current = queue[head];
+
+		head += 1;
+
+		for _, neighbor in graph.Neighbors[current] do
+			if not reached[neighbor] and not neighbor.AlreadyDestroyed then
+				reached[neighbor] = true;
+				table.insert(queue, neighbor);
+			end;
+		end;
+	end;
+
+	local floating = {};
+
+	for record in graph.Neighbors do
+		if not reached[record] and not record.AlreadyDestroyed and not record.FloatExempt then
+			table.insert(floating, record);
+		end;
+	end;
+
+	return floating;
+end;
+
+local function buildSupportGraph(structureModel, structureName)
+	local structureIndex = partIndex[structureName];
+	local tolerance = configuration.support.touchTolerance;
+
+	local params = OverlapParams.new();
+
+	params.FilterType = Enum.RaycastFilterType.Include;
+	params.FilterDescendantsInstances = {structureModel};
+
+	local lookup = {};
+	local neighbors = {};
+	local roots = {};
+	local lowest = math.huge;
+
+	for _, record in structureIndex do
+		lookup[record.Part] = record;
+		neighbors[record] = {};
+
+		lowest = math.min(lowest, getBottomY(record.Part));
+
+		if record.DerivesFrom == 'Foundation' then
+			table.insert(roots, record);
+		end;
+	end;
+
+	if #roots == 0 then
+		for _, record in structureIndex do
+			if getBottomY(record.Part) <= lowest + configuration.support.groundTolerance then
+				table.insert(roots, record);
+			end;
+		end;
+	end;
+
+	for record, list in neighbors do
+		local part = record.Part;
+		local nearby = workspace:GetPartBoundsInBox(part.CFrame, part.Size + Vector3.one * tolerance, params);
+
+		for _, other in nearby do
+			local otherRecord = lookup[other];
+
+			if otherRecord and otherRecord ~= record then
+				table.insert(list, otherRecord);
+			end;
+		end;
+	end;
+
+	supportGraphs[structureName] = {
+		Roots = roots,
+		Neighbors = neighbors,
+	};
+
+	for _, record in findFloating(structureName) do
+		record.FloatExempt = true;
+
+		debugPrint('WARNING:', record.Part.Name, 'in', structureName, 'is not connected to the ground, exempted from support checks');
+	end;
+end;
+
+local function processSupport()
+	for structureName in dirtyStructures do
+		dirtyStructures[structureName] = nil;
+
+		for _, record in findFloating(structureName) do
+			record.Health = 0;
+			record.Status = 'Destroyed';
+			record.AlreadyDestroyed = true;
+
+			registerLoss(record);
+
+			task.delay(
+				configuration.support.staggerMin + math.random() * (configuration.support.staggerMax - configuration.support.staggerMin),
+				destroyRecordPart,
+				record
+			);
+		end;
+	end;
+end;
+
+task.spawn(function()
+	while true do
+		task.wait(configuration.support.checkInterval);
+
+		if next(dirtyStructures) then
+			processSupport();
+		end;
+	end;
+end);
+
+function DestructionService.SetWireWindProvider(provider)
+	wireWindProvider = provider;
+end;
+
+function DestructionService.Reset()
+	table.clear(healthTable);
+	table.clear(partIndex);
+	table.clear(initializedStructures);
+	table.clear(supportsLeft);
+	table.clear(supportCollapsed);
+	table.clear(dirtyStructures);
+	table.clear(wireGroups);
+end;
+
+function DestructionService.InitStructure(structureModel)
+	if not structureModel:IsA('Model') then return false end;
+
+	local structureName = structureModel.Name;
+
+	if initializedModels[structureModel] and healthTable[structureName] then
+		return true;
+	end;
+
+	initializedModels[structureModel] = true;
+
+	if isPoleStructure(structureName) then
+		convertContainerRopes(structureModel.Parent);
+	end;
+
+	healthTable[structureName] = {
+		Foundation = {},
+		Roof = {},
+		Walls = {},
+		Windows = {},
+		Doors = {},
+		Decorations = {},
+		Glass = {},
+	};
+
+	partIndex[structureName] = {};
+
+	local structureTable = healthTable[structureName];
+	local structureIndex = partIndex[structureName];
+
+	debugPrint('initialized structure table for', structureName);
+
+	local candidates = {};
+	local areaSums = {};
+	local areaCounts = {};
+
+	for i, part in structureModel:GetDescendants() do
+		if part:IsA('BasePart') or part:IsA('UnionOperation') or part:IsA('MeshPart') then
+			local derivesFrom = getCategory(part);
+			local subTable = structureTable[derivesFrom];
+
+			if subTable then
+				part.Name = derivesFrom .. '_' .. i;
+
+				local area = getFaceArea(part);
+
+				areaSums[derivesFrom] = (areaSums[derivesFrom] or 0) + area;
+				areaCounts[derivesFrom] = (areaCounts[derivesFrom] or 0) + 1;
+
+				table.insert(candidates, {
+					Part = part,
+					DerivesFrom = derivesFrom,
+					Area = area,
+				});
+			else
+				debugPrint('no subtable found for parent name', derivesFrom);
+			end;
+		end;
+	end;
+
+	for _, candidate in candidates do
+		local derivesFrom = candidate.DerivesFrom;
+		local part = candidate.Part;
+		local averageArea = math.max(areaSums[derivesFrom] / areaCounts[derivesFrom], 0.001);
+		local exponent = configuration.sizeExponent[derivesFrom] or 0;
+		local sizeFactor = math.clamp((candidate.Area / averageArea) ^ exponent, configuration.sizeFactorMin, configuration.sizeFactorMax);
+		local variance = 1 + (math.random() * 2 - 1) * configuration.healthVariance;
+		local maxHealth = configuration.maxHealthTable[derivesFrom] * sizeFactor * variance;
+
+		local record = {
+			Health = maxHealth,
+			MaxHealth = maxHealth,
+			Part = part,
+			Status = 'Intact',
+			DerivesFrom = derivesFrom,
+			Structure = structureName,
+			AlreadyDestroyed = false,
+		};
+
+		structureTable[derivesFrom][part.Name] = record;
+		structureIndex[part.Name] = record;
+
+		debugPrint('recorded part', part.Name, 'under', derivesFrom, 'with health', maxHealth);
+	end;
+
+	initializedStructures[structureName] = true;
+
+	local wallTotal = countRecords(structureTable.Walls);
+
+	local variance = (math.random() * 2 - 1) * configuration.collapse.wallRatioVariance;
+
+	structureState[structureName] = {
+		WallTotal = wallTotal,
+		WallsLeft = wallTotal,
+		CollapseRatio = math.max(configuration.collapse.wallRatio + variance, 0),
+		Collapsed = false,
+		RoofTotal = countRecords(structureTable.Roof),
+		RoofLost = 0,
+		OpeningTotal = countRecords(structureTable.Windows) + countRecords(structureTable.Doors) + countRecords(structureTable.Glass),
+		OpeningsLost = 0,
+		Scales = {
+			Roof = 1,
+			Walls = 1,
+		},
+	};
+
+	buildSupportGraph(structureModel, structureName);
+
+	debugPrint('structure initialization complete for', structureName);
+
+	return true;
+end;
+
+function DestructionService.IsInitialized(structureName)
+	return initializedStructures[structureName] == true;
+end;
+
+function DestructionService.GetStructureTable(structureName)
+	return healthTable[structureName];
+end;
+
+function DestructionService.GetPartRecord(structureName, partName)
+	local structureIndex = partIndex[structureName];
+
+	if not structureIndex then return nil end;
+
+	return structureIndex[partName];
+end;
+
+function DestructionService.GetLoadScales(structureName)
+	local state = structureState[structureName];
+
+	if not state then return emptyScales end;
+
+	return state.Scales;
+end;
+
+function DestructionService.TakeDamage(structureModel, partName, damageNumber)
+	if not structureModel:IsA('Model') then return nil end;
+	if not initializedStructures[structureModel.Name] then return nil end;
+
+	local record = DestructionService.GetPartRecord(structureModel.Name, partName);
+
+	if not record then
+		debugPrint('part record not found for', partName);
+		return nil;
+	end;
+
+	if record.AlreadyDestroyed then
+		debugPrint(partName, 'is already destroyed');
+		return 'Destroyed';
+	end;
+
+	if isPoleStructure(structureModel.Name) and (supportsLeft[structureModel.Name] or 0) > 0 and not supportOwners[record.Part] then
+		return 'Intact';
+	end;
+
+	if record.MaxHealth ~= math.huge then
+		local healthRatio = math.clamp(record.Health / record.MaxHealth, 0, 1);
+
+		damageNumber *= 1 + configuration.weakening * (1 - healthRatio);
+	end;
+
+	record.Health -= damageNumber;
+
+	if record.Health <= 0 then
+		record.Health = 0;
+		record.Status = 'Destroyed';
+		record.AlreadyDestroyed = true;
+
+		registerLoss(record);
+
+		destroyRecordPart(record);
+
+		if record.DerivesFrom == 'Walls' then
+			onWallLost(structureModel.Name);
+		end;
+
+		debugPrint(partName, 'was destroyed');
+
+		dirtyStructures[structureModel.Name] = true;
+
+		return 'Destroyed';
+	end;
+
+	local remainingRatio = record.Health / record.MaxHealth;
+
+	if remainingRatio <= configuration.criticalRatio then
+		record.Status = 'Critical';
+	elseif remainingRatio <= configuration.damagedRatio then
+		record.Status = 'Damaged';
+	else
+		record.Status = 'Intact';
+	end;
+
+	debugPrint(partName, 'took damage, health is now', record.Health);
+
+	return 'Intact';
+end;
+
+return DestructionService;
