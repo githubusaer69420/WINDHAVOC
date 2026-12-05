@@ -71,7 +71,17 @@ local configuration = {
 		staggerMin = 0.1,
 		staggerMax = 0.7,
 	},
+	throttle = {
+		baseRate = 22,
+		backlogRateScale = 0.375,
+		maxRate = 90,
+		burstLimit = 4,
+		frameTimeBudget = 0.003,
+		maxPendingForDamage = 45,
+	},
 };
+
+DestructionService.configuration = configuration;
 
 local healthTable = {};
 local partIndex = {};
@@ -88,8 +98,14 @@ local convertedContainers = setmetatable({}, {__mode = 'k'});
 local wireSupports = setmetatable({}, {__mode = 'k'});
 local supportOwners = setmetatable({}, {__mode = 'k'});
 local emptyScales = {};
+local destroyQueue = {};
+local queuedRecords = {};
+local queueHead = 1;
+local queueTail = 0;
+local destroyCredit = 0;
 
 local destroyRecordPart;
+local queueDestroy;
 
 local function debugPrint(...)
 	if not configuration.allowDebugPrints then return end;
@@ -468,7 +484,7 @@ local function collapseStructure(structureName)
 
 					task.delay(
 						configuration.wires.poleFallStaggerMin + math.random() * (configuration.wires.poleFallStaggerMax - configuration.wires.poleFallStaggerMin),
-						destroyRecordPart,
+						queueDestroy,
 						record
 					);
 				end;
@@ -532,6 +548,51 @@ destroyRecordPart = function(record)
 	end;
 end;
 
+queueDestroy = function(record)
+	if queuedRecords[record] then return end;
+
+	queuedRecords[record] = true;
+	queueTail += 1;
+	destroyQueue[queueTail] = record;
+end;
+
+local function drainDestroyQueue(deltaTime)
+	local pending = queueTail - queueHead + 1;
+
+	if pending <= 0 then
+		destroyCredit = 0;
+
+		return;
+	end;
+
+	local settings = configuration.throttle;
+	local rate = math.min(settings.baseRate + pending * settings.backlogRateScale, settings.maxRate);
+
+	destroyCredit = math.min(destroyCredit + rate * deltaTime, settings.burstLimit);
+
+	local startClock = os.clock();
+
+	while destroyCredit >= 1 and queueHead <= queueTail do
+		local record = destroyQueue[queueHead];
+
+		destroyQueue[queueHead] = nil;
+		queueHead += 1;
+		queuedRecords[record] = nil;
+		destroyCredit -= 1;
+
+		destroyRecordPart(record);
+
+		if os.clock() - startClock >= settings.frameTimeBudget then break end;
+	end;
+
+	if queueHead > queueTail then
+		queueHead = 1;
+		queueTail = 0;
+	end;
+end;
+
+runService.Heartbeat:Connect(drainDestroyQueue);
+
 local function collapseRoof(structureName)
 	local state = structureState[structureName];
 	local structureTable = healthTable[structureName];
@@ -552,7 +613,7 @@ local function collapseRoof(structureName)
 
 			task.delay(
 				configuration.collapse.staggerMin + math.random() * (configuration.collapse.staggerMax - configuration.collapse.staggerMin),
-				destroyRecordPart,
+				queueDestroy,
 				record
 			);
 		end;
@@ -850,7 +911,7 @@ local function processSupport()
 
 			task.delay(
 				configuration.support.staggerMin + math.random() * (configuration.support.staggerMax - configuration.support.staggerMin),
-				destroyRecordPart,
+				queueDestroy,
 				record
 			);
 		end;
@@ -879,6 +940,16 @@ function DestructionService.Reset()
 	table.clear(supportCollapsed);
 	table.clear(dirtyStructures);
 	table.clear(wireGroups);
+	table.clear(destroyQueue);
+	table.clear(queuedRecords);
+
+	queueHead = 1;
+	queueTail = 0;
+	destroyCredit = 0;
+end;
+
+function DestructionService.GetPendingCount()
+	return queueTail - queueHead + 1;
 end;
 
 function DestructionService.InitStructure(structureModel)
@@ -1053,7 +1124,7 @@ function DestructionService.TakeDamage(structureModel, partName, damageNumber)
 
 		registerLoss(record);
 
-		destroyRecordPart(record);
+		queueDestroy(record);
 
 		if record.DerivesFrom == 'Walls' then
 			onWallLost(structureModel.Name);
