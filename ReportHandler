@@ -29,12 +29,31 @@ local mapNameLabel = reportScreen:WaitForChild('MapName');
 local mainMenuButton = reportScreen:WaitForChild('MainMenu');
 local rebuildButton = reportScreen:WaitForChild('RebuildMap');
 
-local innerTablet = tabletFrame:WaitForChild('Tablet');
-local newsOverlay = innerTablet:WaitForChild('NewsOverlay');
-local mainBody = innerTablet:WaitForChild('MainBody');
-local shutoffFrame = innerTablet:WaitForChild('ShutoffFrame');
-local newsTitleLabel = mainBody:WaitForChild('Title');
-local newsDescriptionLabel = mainBody:WaitForChild('Description');
+local function waitForDescendant(root, name)
+	local found = root:FindFirstChild(name, true);
+	local started = os.clock();
+	local warned = false;
+
+	while not found do
+		task.wait(0.1);
+
+		found = root:FindFirstChild(name, true);
+
+		if not found and not warned and os.clock() - started > 5 then
+			warned = true;
+
+			warn('Report Handler: could not find ' .. name .. ' inside ' .. root:GetFullName());
+		end;
+	end;
+
+	return found;
+end;
+
+local newsOverlay = waitForDescendant(tabletFrame, 'NewsOverlay');
+local mainBody = waitForDescendant(tabletFrame, 'MainBody');
+local shutoffFrame = waitForDescendant(tabletFrame, 'ShutoffFrame');
+local newsTitleLabel = waitForDescendant(mainBody, 'Title');
+local newsDescriptionLabel = waitForDescendant(mainBody, 'Description');
 
 local partsLabel = partsFrame:WaitForChild('NewLabel');
 local timeLabel = timeFrame:WaitForChild('NewLabel');
@@ -688,12 +707,21 @@ local function populateReport()
 	end;
 
 	if not newsCache then
-		local title, description = generateNews(mapName, strongest, destroyedCounts);
+		local success, title, description = pcall(generateNews, mapName, strongest, destroyedCounts);
 
-		newsCache = {
-			Title = title,
-			Description = description,
-		};
+		if success then
+			newsCache = {
+				Title = title,
+				Description = description,
+			};
+		else
+			warn('Report Handler: could not generate news: ' .. tostring(title));
+
+			newsCache = {
+				Title = 'Typhoon Strikes!',
+				Description = 'A powerful storm swept through the area this week, leaving damage in its wake.',
+			};
+		end;
 	end;
 
 	newsTitleLabel.Text = newsCache.Title;
@@ -853,7 +881,13 @@ local function showReport(reopen)
 	local run = reportRun;
 
 	updateFinishButton();
-	populateReport();
+
+	local populated, populateError = pcall(populateReport);
+
+	if not populated then
+		warn('Report Handler: could not populate report: ' .. tostring(populateError));
+	end;
+
 	resetTablet();
 
 	if not reopen then
