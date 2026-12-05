@@ -1,5 +1,7 @@
 local tweenService = game:GetService('TweenService');
 local replicatedStorage = game:GetService('ReplicatedStorage');
+local players = game:GetService('Players');
+local player = players.LocalPlayer;
 
 local settingsGui = script.Parent;
 local settingsFrame = settingsGui:WaitForChild('SettingsFrame');
@@ -89,8 +91,12 @@ returnButton.Activated:Connect(function()
 		busy = false;
 
 		-- opened from the play frame: only the settings frame closes
-		if source == 'Play' then return end;
+		if source == 'Play' then
+			player:SetAttribute('PlaySettingsOpen', false);
 
+			return;
+		end;
+		
 		closeSettingsEvent:Fire();
 	end);
 end);
