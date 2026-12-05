@@ -1,0 +1,127 @@
+local tweenService = game:GetService('TweenService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local players = game:GetService('Players');
+
+local player = players.LocalPlayer;
+
+local playGui = script.Parent;
+playGui.Enabled = true;
+
+local playFrame = playGui.PlayFrame;
+
+local returnButton = playFrame.ReturnButton;
+local finishButton = playFrame:WaitForChild('FinishButton');
+
+local settingsButton = playFrame:WaitForChild('SettingsButton');
+local openSettingsEvent = replicatedStorage:WaitForChild('OpenSettings');
+
+local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
+local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
+
+local configuration = {
+	inDuration = 1,
+	inEasingStyle = Enum.EasingStyle.Quint,
+	inEasingDirection = Enum.EasingDirection.Out,
+	outDuration = 0.5,
+	outEasingStyle = Enum.EasingStyle.Quad,
+	outEasingDirection = Enum.EasingDirection.In,
+};
+
+local onPosition = playFrame.Position;
+local offPosition = UDim2.new(
+	onPosition.X.Scale,
+	onPosition.X.Offset,
+	onPosition.Y.Scale - 1,
+	onPosition.Y.Offset
+);
+
+local activeTween = nil;
+local busy = false;
+local typhoonHasRun = false;
+
+local function isTyphoonActive()
+	return player:GetAttribute('TyphoonActive') == true;
+end;
+
+local function updateButtons()
+	local active = isTyphoonActive();
+
+	if active then
+		typhoonHasRun = true;
+	end;
+
+	local finished = typhoonHasRun and not active;
+
+	finishButton.Visible = finished;
+	returnButton.Visible = not finished;
+
+	returnButton.Active = not active;
+	returnButton.AutoButtonColor = not active;
+	returnButton.BackgroundTransparency = active and 0.6 or 0;
+end;
+
+player:GetAttributeChangedSignal('TyphoonActive'):Connect(updateButtons);
+
+player:GetAttributeChangedSignal('ReportActive'):Connect(function()
+	if player:GetAttribute('ReportActive') == true then return end;
+
+	typhoonHasRun = false;
+
+	updateButtons();
+end);
+
+updateButtons();
+
+local function slide(goalPosition, duration, easingStyle, easingDirection)
+	if activeTween then
+		activeTween:Cancel();
+	end;
+
+	activeTween = tweenService:Create(
+		playFrame,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{
+			Position = goalPosition,
+		}
+	);
+
+	activeTween:Play();
+
+	return activeTween;
+end;
+
+playGui.Enabled = true;
+
+playFrame.Position = offPosition;
+
+startPlayEvent.Event:Connect(function()
+	busy = true;
+
+	local inTween = slide(onPosition, configuration.inDuration, configuration.inEasingStyle, configuration.inEasingDirection);
+
+	inTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		busy = false;
+	end);
+end);
+
+returnButton.Activated:Connect(function()
+	if busy or isTyphoonActive() then return end;
+
+	busy = true;
+
+	local outTween = slide(offPosition, configuration.outDuration, configuration.outEasingStyle, configuration.outEasingDirection);
+
+	outTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		returnToMenuEvent:Fire();
+	end);
+end);
+
+settingsButton.Activated:Connect(function()
+	if busy then return end;
+
+	openSettingsEvent:Fire('Play');
+end);
