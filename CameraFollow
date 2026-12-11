@@ -9,6 +9,7 @@ local cameraPart = workspace:WaitForChild('CameraPart');
 local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
 
 local inputBeganConnection = nil;
+local inputChangedConnection = nil;
 local inputEndedConnection = nil;
 
 local currentVelocity = 0;
@@ -16,7 +17,9 @@ local movementEnabled = false;
 local bobAmount = 0;
 local bobTime = 0;
 local lastPartCFrame = cameraPart.CFrame;
-local controls = nil;
+local activeTouch = nil;
+local touchStartX = 0;
+local touchAxis = 0;
 
 local configuration = {
 	speed = 130,
@@ -27,6 +30,8 @@ local configuration = {
 	maxX = 200,
 	bindName = 'WindhavocCamera',
 	joystickDeadzone = 0.15,
+	touchDeadzone = 12,
+	touchMaxDrag = 120,
 	bobVerticalAmplitude = 0,
 	bobHorizontalAmplitude = 0,
 	bobRollAmplitude = 0,
@@ -43,6 +48,11 @@ local configuration = {
 local keysHeld = {
 	[Enum.KeyCode.A] = false,
 	[Enum.KeyCode.D] = false,
+};
+
+local gamepadKeysHeld = {
+	[Enum.KeyCode.DPadLeft] = false,
+	[Enum.KeyCode.DPadRight] = false,
 };
 
 local mapBoundsCache = nil;
@@ -130,38 +140,48 @@ local function applyCamera()
 	camera.CFrame = cameraPart.CFrame * getBobOffset();
 end;
 
-local function applyControlsState()
-	if not controls then return end;
+local function getThumbstickAxis()
+	local strongest = 0;
 
-	pcall(function()
-		if movementEnabled then
-			controls:Enable(true);
-		else
-			controls:Disable();
+	for _, gamepad in userInputService:GetConnectedGamepads() do
+		local success, states = pcall(function()
+			return userInputService:GetGamepadState(gamepad);
+		end);
+
+		if success and type(states) == 'table' then
+			for _, state in states do
+				if state.KeyCode == Enum.KeyCode.Thumbstick1 then
+					local axis = state.Position.X;
+
+					if math.abs(axis) >= configuration.joystickDeadzone and math.abs(axis) > math.abs(strongest) then
+						strongest = axis;
+					end;
+				end;
+			end;
 		end;
-	end);
+	end;
+
+	return math.clamp(strongest, -1, 1);
 end;
 
-local function getJoystickAxis()
-	if not controls or not movementEnabled then
-		return 0;
+local function getDPadAxis()
+	local axis = 0;
+
+	if gamepadKeysHeld[Enum.KeyCode.DPadLeft] then
+		axis -= 1;
 	end;
 
-	local success, moveVector = pcall(function()
-		return controls:GetMoveVector();
-	end);
-
-	if not success or typeof(moveVector) ~= 'Vector3' then
-		return 0;
+	if gamepadKeysHeld[Enum.KeyCode.DPadRight] then
+		axis += 1;
 	end;
 
-	local axis = moveVector.X;
+	return axis;
+end;
 
-	if math.abs(axis) < configuration.joystickDeadzone then
-		return 0;
-	end;
-
-	return math.clamp(axis, -1, 1);
+local function resetTouch()
+	activeTouch = nil;
+	touchStartX = 0;
+	touchAxis = 0;
 end;
 
 local function setMovementEnabled(enabled)
@@ -170,12 +190,16 @@ local function setMovementEnabled(enabled)
 	if not enabled then
 		currentVelocity = 0;
 
+		resetTouch();
+
 		for keyCode in keysHeld do
 			keysHeld[keyCode] = false;
 		end;
-	end;
 
-	applyControlsState();
+		for keyCode in gamepadKeysHeld do
+			gamepadKeysHeld[keyCode] = false;
+		end;
+	end;
 end;
 
 local function isBeingTweened()
@@ -217,7 +241,15 @@ local function updateCamera(deltaTime)
 	end;
 
 	if direction == 0 then
-		direction = getJoystickAxis();
+		direction = touchAxis;
+	end;
+
+	if direction == 0 then
+		direction = getThumbstickAxis();
+	end;
+
+	if direction == 0 then
+		direction = getDPadAxis();
 	end;
 
 	if direction ~= 0 then
@@ -252,19 +284,19 @@ lastPartCFrame = cameraPart.CFrame;
 applyCamera();
 
 task.spawn(function()
-	local success, result = pcall(function()
+	local success, controls = pcall(function()
 		local playerScripts = player:WaitForChild('PlayerScripts');
 		local playerModule = require(playerScripts:WaitForChild('PlayerModule'));
 
 		return playerModule:GetControls();
 	end);
 
-	if success and result then
-		controls = result;
-
-		applyControlsState();
+	if success and controls then
+		pcall(function()
+			controls:Disable();
+		end);
 	else
-		warn('Camera Follow: could not load player controls for joystick support');
+		warn('Camera Follow: could not disable default player controls');
 	end;
 end);
 
@@ -277,16 +309,53 @@ runService:BindToRenderStep(configuration.bindName, Enum.RenderPriority.Camera.V
 end);
 
 inputBeganConnection = userInputService.InputBegan:Connect(function(input, processed)
-	if processed then return end;
 	if not movementEnabled then return end;
+
+	if gamepadKeysHeld[input.KeyCode] ~= nil then
+		gamepadKeysHeld[input.KeyCode] = true;
+
+		return;
+	end;
+
+	if processed then return end;
 
 	if keysHeld[input.KeyCode] ~= nil then
 		keysHeld[input.KeyCode] = true;
+
+		return;
 	end;
+
+	if input.UserInputType == Enum.UserInputType.Touch and not activeTouch then
+		activeTouch = input;
+		touchStartX = input.Position.X;
+		touchAxis = 0;
+	end;
+end);
+
+inputChangedConnection = userInputService.InputChanged:Connect(function(input)
+	if not activeTouch or input ~= activeTouch then return end;
+
+	local offset = input.Position.X - touchStartX;
+
+	if math.abs(offset) < configuration.touchDeadzone then
+		touchAxis = 0;
+
+		return;
+	end;
+
+	touchAxis = math.clamp(offset / configuration.touchMaxDrag, -1, 1);
 end);
 
 inputEndedConnection = userInputService.InputEnded:Connect(function(input)
 	if keysHeld[input.KeyCode] ~= nil then
 		keysHeld[input.KeyCode] = false;
+	end;
+
+	if gamepadKeysHeld[input.KeyCode] ~= nil then
+		gamepadKeysHeld[input.KeyCode] = false;
+	end;
+
+	if activeTouch and input == activeTouch then
+		resetTouch();
 	end;
 end);
