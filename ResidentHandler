@@ -73,11 +73,28 @@ local configuration = {
 	arriveDistance = 1.5,
 	maxMoveAttempts = 20,
 	moveTimeout = 6,
-	stormFormingPhases = {
-		['Tropical Disturbance Developing'] = true,
-		['Typhoon Formation'] = true,
-	},
+	retreatWindspeed = 10,
 	stormSeenMessage = 'npc saw the storm forming',
+	retreatWalkSpeed = 34,
+	stormDamagePerSecond = 6,
+	exploreWalkSpeed = 8,
+	exploreRadius = 60,
+	exploreMinDistance = 10,
+	exploreProbeHeight = 40,
+	exploreCandidateAttempts = 8,
+	explorePause = NumberRange.new(1, 4),
+	wireFolderName = 'WireSegments',
+	debrisTypeAttribute = 'DebrisType',
+	debrisMinSpeed = 10,
+	debrisHitCooldown = 0.5,
+	debrisDamage = {
+		Wire = math.huge,
+		Walls = 35,
+		Roof = 50,
+		Glass = 25,
+		Windows = 25,
+		Doors = 15,
+	},
 };
 
 local random = Random.new();
@@ -87,6 +104,7 @@ local residents = {};
 local destinations = {};
 local doorControllers = {};
 local activeMap = nil;
+local hookDebrisDamage = nil;
 
 local sharedRaycastParams = RaycastParams.new();
 sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude;
@@ -683,6 +701,7 @@ local function spawnNpc(resident)
 
 	resident.model = model;
 	resident.outside = false;
+	hookDebrisDamage(resident);
 	stabilizeNpcHumanoid(model);
 	attachWalkAnimation(model);
 	refreshRaycastFilter();
@@ -706,7 +725,15 @@ local function getParts(resident)
 		return nil, nil;
 	end;
 
-	humanoid.WalkSpeed = configuration.walkSpeed;
+	local speed = configuration.walkSpeed;
+
+	if resident.retreating then
+		speed = configuration.retreatWalkSpeed;
+	elseif resident.exploring then
+		speed = configuration.exploreWalkSpeed;
+	end;
+
+	humanoid.WalkSpeed = speed;
 
 	return humanoid, rootPart;
 end;
@@ -745,6 +772,8 @@ local function getNeighbors(rootPart, target)
 
 			continue;
 		end;
+
+		if other.dead then continue end;
 
 		local otherRoot = other.model and other.model.Parent and other.model:FindFirstChild('HumanoidRootPart');
 
@@ -957,7 +986,7 @@ end;
 
 local function isSpotTaken(resident, spot)
 	for _, other in residents do
-		if other == resident or not other.model or not other.model.Parent then continue end;
+		if other == resident or other.dead or not other.model or not other.model.Parent then continue end;
 
 		local otherRoot = other.model:FindFirstChild('HumanoidRootPart');
 
@@ -1182,9 +1211,32 @@ local function waitForPassage(controller)
 	controller.passing = true;
 end;
 
-local function queueForEntry(humanoid, rootPart, destination, controller)
+local function clearDoorHold(resident)
+	local hold = resident.hold;
+
+	resident.hold = nil;
+
+	if not hold then return end;
+
+	if hold.slot then
+		hold.controller.queue[hold.slot] = nil;
+	end;
+
+	if hold.open then
+		hold.controller.close();
+	end;
+
+	if hold.passing then
+		hold.controller.passing = false;
+	end;
+end;
+
+local function queueForEntry(resident, humanoid, rootPart, destination, controller)
+	local hold = resident.hold;
+
 	if not controller.passing then
 		controller.passing = true;
+		hold.passing = true;
 
 		return;
 	end;
@@ -1196,6 +1248,7 @@ local function queueForEntry(humanoid, rootPart, destination, controller)
 	end;
 
 	controller.queue[slot] = true;
+	hold.slot = slot;
 
 	local outward = flatten(destination.frontPosition - destination.insidePosition).Unit;
 
@@ -1203,6 +1256,8 @@ local function queueForEntry(humanoid, rootPart, destination, controller)
 	waitForPassage(controller);
 
 	controller.queue[slot] = nil;
+	hold.slot = nil;
+	hold.passing = true;
 end;
 
 local function visitDestination(resident, destination)
@@ -1213,11 +1268,20 @@ local function visitDestination(resident, destination)
 	if not humanoid then return end;
 
 	local controller = getDoorController(destination);
+	local hold = {
+		controller = controller,
+		open = false,
+		passing = false,
+		slot = nil,
+	};
+
+	resident.hold = hold;
 
 	walkDirect(humanoid, rootPart, getAxisPoint(resident, destination.frontPosition, rootPart.Position.Y));
-	queueForEntry(humanoid, rootPart, destination, controller);
+	queueForEntry(resident, humanoid, rootPart, destination, controller);
 	walkDirect(humanoid, rootPart, destination.frontPosition);
 
+	hold.open = true;
 	controller.open(configuration.doorEnterSwing);
 	walkDirect(humanoid, rootPart, destination.insidePosition);
 
@@ -1225,7 +1289,10 @@ local function visitDestination(resident, destination)
 
 	task.wait(configuration.doorCloseDelay);
 	controller.close();
+
+	hold.open = false;
 	controller.passing = false;
+	hold.passing = false;
 
 	local stayDuration = random:NextNumber(configuration.visitDuration.Min, configuration.visitDuration.Max);
 	local destinationFloorY = destination.primary.Position.Y - destination.primary.Size.Y / 2;
@@ -1237,13 +1304,24 @@ local function visitDestination(resident, destination)
 	if not humanoid or not rootPart then return end;
 
 	waitForPassage(controller);
+
+	hold.passing = true;
+
 	walkDirect(humanoid, rootPart, destination.insidePosition);
 
+	hold.open = true;
 	controller.open('out');
-	leaveBuilding(resident, humanoid, rootPart, destination.spots, controller.close);
+	leaveBuilding(resident, humanoid, rootPart, destination.spots, function()
+		controller.close();
+
+		hold.open = false;
+	end);
 	controller.passing = false;
+	hold.passing = false;
 
 	walkBackToStop(resident, humanoid, rootPart, destination.spots.doorway);
+
+	resident.hold = nil;
 end;
 
 local function goHome(resident)
@@ -1345,17 +1423,235 @@ local function runRoutine(resident)
 	end;
 end;
 
+local function isStormActive()
+	if not TyphoonSimulation.IsRunning() then
+		return false;
+	end;
+
+	local _, mph = TyphoonSimulation.GetWindspeed();
+
+	return mph >= configuration.retreatWindspeed;
+end;
+
+local function retreatHome(resident)
+	task.spawn(clearDoorHold, resident);
+
+	resident.roamTarget = nil;
+	resident.exploring = false;
+	resident.retreating = true;
+
+	goHome(resident);
+
+	resident.retreating = false;
+
+	local houseFloorY = resident.primary.Position.Y - resident.primary.Size.Y / 2;
+
+	while isStormActive() do
+		if not resident.primary:IsDescendantOf(workspace) then return end;
+
+		spawnNpc(resident);
+		roamInStructureFor(resident, resident.structure, houseFloorY, configuration.stormCheckInterval, resident.spawnPart.Position);
+	end;
+end;
+
+local function startRetreat(resident)
+	if resident.thread and coroutine.status(resident.thread) ~= 'dead' then
+		task.cancel(resident.thread);
+	end;
+
+	resident.thread = task.spawn(retreatHome, resident);
+end;
+
+local function killResident(resident)
+	resident.dead = true;
+	resident.outside = false;
+	resident.roamTarget = nil;
+
+	if resident.thread and coroutine.status(resident.thread) ~= 'dead' then
+		task.cancel(resident.thread);
+	end;
+
+	task.spawn(clearDoorHold, resident);
+end;
+
+local function damageResident(resident, amount)
+	local humanoid = resident.model and resident.model:FindFirstChildOfClass('Humanoid');
+
+	if not humanoid then return end;
+
+	if humanoid.Health > 0 then
+		humanoid:TakeDamage(math.min(amount, humanoid.MaxHealth));
+	end;
+
+	if humanoid.Health <= 0 then
+		killResident(resident);
+	end;
+end;
+
+local function pickRuinsPoint(resident, originPosition)
+	local ignoreList = table.clone(sharedRaycastParams.FilterDescendantsInstances);
+	local debrisFolder = activeMap and activeMap:FindFirstChild('Debris');
+
+	if debrisFolder then
+		table.insert(ignoreList, debrisFolder);
+	end;
+
+	local exploreParams = RaycastParams.new();
+
+	exploreParams.FilterType = Enum.RaycastFilterType.Exclude;
+	exploreParams.RespectCanCollide = true;
+	exploreParams.FilterDescendantsInstances = ignoreList;
+
+	for _ = 1, configuration.exploreCandidateAttempts do
+		local angle = random:NextNumber(0, math.pi * 2);
+		local distance = random:NextNumber(configuration.exploreMinDistance, configuration.exploreRadius);
+		local probeOrigin = Vector3.new(
+			originPosition.X + math.cos(angle) * distance,
+			originPosition.Y + configuration.exploreProbeHeight,
+			originPosition.Z + math.sin(angle) * distance
+		);
+		local hit = workspace:Raycast(probeOrigin, Vector3.new(0, -configuration.exploreProbeHeight * 2, 0), exploreParams);
+
+		if hit and not isSpotTaken(resident, hit.Position) then
+			local path = pathfindingService:CreatePath({
+				AgentRadius = configuration.agentRadius,
+				AgentHeight = 5,
+				AgentCanJump = true,
+			});
+
+			local success = pcall(function()
+				path:ComputeAsync(originPosition, hit.Position);
+			end);
+
+			if success and path.Status == Enum.PathStatus.Success then
+				return hit.Position;
+			end;
+		end;
+	end;
+
+	return nil;
+end;
+
+local function exploreRuins(resident)
+	task.spawn(clearDoorHold, resident);
+
+	resident.roamTarget = nil;
+	resident.retreating = false;
+	resident.exploring = true;
+
+	local humanoid, rootPart = getParts(resident);
+
+	if not humanoid then return end;
+
+	if not resident.outside then
+		if resident.primary:IsDescendantOf(workspace) then
+			walkDirect(humanoid, rootPart, resident.spawnPart.Position);
+
+			humanoid, rootPart = getParts(resident);
+
+			if not humanoid or not rootPart then return end;
+
+			resident.swingDoor(1, 'out');
+			leaveBuilding(resident, humanoid, rootPart, resident.spots, function()
+				resident.swingDoor(0);
+			end);
+		else
+			resident.outside = true;
+		end;
+	end;
+
+	while true do
+		humanoid, rootPart = getParts(resident);
+
+		if not humanoid or not rootPart or not isWalkerAlive(humanoid, rootPart) then return end;
+
+		local target = pickRuinsPoint(resident, rootPart.Position);
+
+		if target then
+			resident.roamTarget = target;
+			walkDirect(humanoid, rootPart, target);
+			resident.roamTarget = nil;
+		end;
+
+		task.wait(random:NextNumber(configuration.explorePause.Min, configuration.explorePause.Max));
+	end;
+end;
+
+local function startExplore(resident)
+	if resident.thread and coroutine.status(resident.thread) ~= 'dead' then
+		task.cancel(resident.thread);
+	end;
+
+	resident.thread = task.spawn(exploreRuins, resident);
+end;
+
+hookDebrisDamage = function(resident)
+	local model = resident.model;
+
+	resident.recentHits = setmetatable({}, {__mode = 'k'});
+
+	local function onTouched(hit)
+		if resident.dead or resident.model ~= model then return end;
+		if not hit:IsA('BasePart') or hit.Anchored or hit:IsDescendantOf(model) then return end;
+
+		local amount;
+
+		if hit.Parent and hit.Parent.Name == configuration.wireFolderName then
+			amount = configuration.debrisDamage.Wire;
+		else
+			amount = configuration.debrisDamage[hit:GetAttribute(configuration.debrisTypeAttribute)];
+		end;
+
+		if not amount then return end;
+		if hit.AssemblyLinearVelocity.Magnitude < configuration.debrisMinSpeed then return end;
+
+		local now = os.clock();
+		local last = resident.recentHits[hit];
+
+		if last and now - last < configuration.debrisHitCooldown then return end;
+
+		resident.recentHits[hit] = now;
+
+		damageResident(resident, amount);
+	end;
+
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA('BasePart') then
+			descendant.Touched:Connect(onTouched);
+		end;
+	end;
+end;
+
 local function watchForStorm()
 	while true do
-		local forming = configuration.stormFormingPhases[TyphoonSimulation.GetPhase()] == true;
+		local active = isStormActive();
+		local damage = configuration.stormDamagePerSecond * configuration.stormCheckInterval;
 
 		for _, resident in residents do
-			if not forming then
-				resident.sawStorm = false;
-			elseif resident.outside and resident.model and not resident.sawStorm then
-				resident.sawStorm = true;
+			if resident.dead then continue end;
 
-				print(configuration.stormSeenMessage);
+			if not active then
+				resident.sawStorm = false;
+
+				if resident.stormHit and not resident.hold then
+					resident.stormHit = false;
+
+					startExplore(resident);
+				end;
+			else
+				resident.stormHit = true;
+
+				if resident.outside and resident.model and not resident.sawStorm then
+					resident.sawStorm = true;
+
+					print(configuration.stormSeenMessage);
+
+					startRetreat(resident);
+				end;
+
+				if resident.outside and resident.model then
+					damageResident(resident, damage);
+				end;
 			end;
 		end;
 
@@ -1441,6 +1737,12 @@ local function setupResidents(mapModel)
 					forgetAttempts = 0,
 					outside = false,
 					sawStorm = false,
+					retreating = false,
+					exploring = false,
+					stormHit = false,
+					recentHits = nil,
+					dead = false,
+					hold = nil,
 				};
 
 				table.insert(residents, resident);
