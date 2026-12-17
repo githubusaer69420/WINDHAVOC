@@ -1,20 +1,30 @@
 local players = game:GetService('Players');
 local replicatedStorage = game:GetService('ReplicatedStorage');
 local pathfindingService = game:GetService('PathfindingService');
+local collectionService = game:GetService('CollectionService');
 
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
 
 local configuration = {
 	templateName = 'Resident',
-	residentsPerHouse = 1,
+	residentsPerDoor = 1,
+	doorTag = 'NPCDoors',
+	primaryName = 'Primary',
+	spawnPartName = 'NPCSpawn',
+	spawnFolderName = 'NPCSpawns',
+	spawnPartSize = Vector3.new(2, 2, 1),
+	spawnPartGap = 2,
+	spawnPartTransparency = 0.5,
 	walkSpeed = 8,
 	leaveDelay = NumberRange.new(2, 10),
 	visitDuration = NumberRange.new(5, 12),
 	homeDuration = NumberRange.new(5, 15),
 	updateInterval = 0.5,
+	settleInterval = 0.1,
+	settleChecks = 3,
+	settleMaxAttempts = 100,
 	destinationPatterns = {'school', 'grocery', 'store', 'shop'},
-	homePatterns = {'house'},
 };
 
 local random = Random.new();
@@ -27,14 +37,25 @@ local function randomFromRange(range)
 	return random:NextNumber(range.Min, range.Max);
 end;
 
-local function getMapModel()
-	local currentMap = workspace:FindFirstChild('CurrentMap');
+local function waitForMapToSettle(mapModel)
+	local lastCount = -1;
+	local stableChecks = 0;
+	local attempts = 0;
 
-	if not currentMap then
-		return nil;
+	while stableChecks < configuration.settleChecks and attempts < configuration.settleMaxAttempts do
+		local count = #mapModel:GetDescendants();
+
+		if count == lastCount and count > 0 then
+			stableChecks += 1;
+		else
+			stableChecks = 0;
+			lastCount = count;
+		end;
+
+		attempts += 1;
+
+		task.wait(configuration.settleInterval);
 	end;
-
-	return currentMap:FindFirstChildOfClass('Model');
 end;
 
 local function matchesPatterns(structureName, patterns)
@@ -79,6 +100,82 @@ local function getInsidePosition(structure)
 	return structure:GetPivot().Position;
 end;
 
+local function getSpawnFolder()
+	local folder = workspace:FindFirstChild(configuration.spawnFolderName);
+
+	if not folder then
+		folder = Instance.new('Folder');
+		folder.Name = configuration.spawnFolderName;
+		folder.Parent = workspace;
+	end;
+
+	return folder;
+end;
+
+local function getDoorPrimary(door)
+	if door:IsA('BasePart') then
+		return door;
+	end;
+
+	if door:IsA('Model') and door.PrimaryPart then
+		return door.PrimaryPart;
+	end;
+
+	return door:FindFirstChild(configuration.primaryName);
+end;
+
+local function getDoorStructure(door)
+	local current = door;
+
+	while current and current.Parent ~= activeMap do
+		current = current.Parent;
+	end;
+
+	return current;
+end;
+
+local function getDoors(mapModel)
+	local doors = {};
+
+	for _, door in collectionService:GetTagged(configuration.doorTag) do
+		if door:IsDescendantOf(mapModel) then
+			table.insert(doors, door);
+		end;
+	end;
+
+	return doors;
+end;
+
+local function getBehindCFrame(primary, structure)
+	local size = primary.Size;
+	local direction = size.X < size.Z and primary.CFrame.RightVector or primary.CFrame.LookVector;
+	local toCenter = structure:GetPivot().Position - primary.Position;
+
+	if direction:Dot(toCenter) < 0 then
+		direction = -direction;
+	end;
+
+	local distance = math.min(size.X, size.Z) / 2 + configuration.spawnPartSize.Z / 2 + configuration.spawnPartGap;
+	local position = primary.Position + direction * distance;
+
+	return CFrame.lookAt(position, position - direction);
+end;
+
+local function createSpawnPart(primary, structure)
+	local spawnPart = Instance.new('Part');
+	spawnPart.Name = configuration.spawnPartName;
+	spawnPart.Size = configuration.spawnPartSize;
+	spawnPart.CFrame = getBehindCFrame(primary, structure);
+	spawnPart.Transparency = configuration.spawnPartTransparency;
+	spawnPart.Anchored = true;
+	spawnPart.CanCollide = false;
+	spawnPart.CanTouch = false;
+	spawnPart.CanQuery = false;
+	spawnPart.Parent = getSpawnFolder();
+
+	return spawnPart;
+end;
+
 local function pickDestination(home)
 	local destinations = getStructures(activeMap, configuration.destinationPatterns);
 
@@ -95,11 +192,13 @@ local function computePath(startPosition, goalPosition)
 	return {goalPosition};
 end;
 
-local function createResident(home)
+local function createResident(home, door, spawnPart)
 	local resident = {
 		model = nil,
 		humanoid = nil,
 		home = home,
+		door = door,
+		spawnPart = spawnPart,
 		destination = nil,
 		location = home,
 		isInside = true,
@@ -215,6 +314,10 @@ local function removeResident(resident)
 		resident.model:Destroy();
 	end;
 
+	if resident.spawnPart then
+		resident.spawnPart:Destroy();
+	end;
+
 	local index = table.find(residents, resident);
 
 	if index then
@@ -229,25 +332,45 @@ local function clearResidents()
 end;
 
 local function spawnResidents(mapModel)
-	for _, home in getStructures(mapModel, configuration.homePatterns) do
-		for _ = 1, configuration.residentsPerHouse do
-			local resident = createResident(home);
+	for _, door in getDoors(mapModel) do
+		local primary = getDoorPrimary(door);
+		local structure = getDoorStructure(door);
 
-			table.insert(residents, resident);
+		if primary and structure then
+			for _ = 1, configuration.residentsPerDoor do
+				local spawnPart = createSpawnPart(primary, structure);
+				local resident = createResident(structure, door, spawnPart);
 
-			startRoutine(resident);
+				table.insert(residents, resident);
+
+				startRoutine(resident);
+			end;
+		else
+			warn('Resident Handler: no primary part found for door ' .. door:GetFullName());
 		end;
 	end;
 end;
 
-local function onMapChanged(mapModel)
+local function onMapAdded(mapModel)
+	if not mapModel:IsA('Model') then return end;
+
+	waitForMapToSettle(mapModel);
+
+	if not mapModel:IsDescendantOf(workspace) or mapModel == activeMap then return end;
+
 	clearResidents();
 
 	activeMap = mapModel;
 
-	if activeMap then
-		spawnResidents(activeMap);
-	end;
+	spawnResidents(mapModel);
+end;
+
+local function onMapRemoved(mapModel)
+	if mapModel ~= activeMap then return end;
+
+	clearResidents();
+
+	activeMap = nil;
 end;
 
 local function onStormStarted()
@@ -273,12 +396,6 @@ local function checkResidents()
 end;
 
 local function update()
-	local mapModel = getMapModel();
-
-	if mapModel ~= activeMap then
-		onMapChanged(mapModel);
-	end;
-
 	local isRunning = TyphoonSimulation.IsRunning();
 
 	if isRunning ~= stormActive then
@@ -292,6 +409,21 @@ local function update()
 	end;
 
 	checkResidents();
+end;
+
+if not game:IsLoaded() then
+	game.Loaded:Wait();
+end;
+
+local currentMap = workspace:WaitForChild('CurrentMap');
+
+currentMap.ChildAdded:Connect(onMapAdded);
+currentMap.ChildRemoved:Connect(onMapRemoved);
+
+local initialMap = currentMap:FindFirstChildOfClass('Model');
+
+if initialMap then
+	task.spawn(onMapAdded, initialMap);
 end;
 
 while true do
