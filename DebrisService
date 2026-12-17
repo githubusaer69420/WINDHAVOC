@@ -259,6 +259,7 @@ local function shatterGlass(glassPart)
 					);
 
 				shard.Parent = getDebrisFolder();
+				shard:SetAttribute('DebrisType', 'Glass');
 
 				scheduleCleanup(shard, cleanup.ShardLifetime);
 
@@ -353,6 +354,7 @@ local function shatterIntoChunks(physicalPart)
 				);
 
 				chunk.Parent = folder;
+				chunk:SetAttribute('DebrisType', physicalPart.Parent and physicalPart.Parent.Name);
 
 				scheduleCleanup(chunk, lifetime);
 
@@ -443,6 +445,7 @@ function DebrisService.DestroyPart(physicalPart)
 	end;
 
 	debrisPart.Anchored = false;
+	debrisPart:SetAttribute('DebrisType', physicalPart.Parent and physicalPart.Parent.Name);
 	debrisPart.CFrame = physicalPart.CFrame;
 	debrisPart.Parent = getDebrisFolder();
 
