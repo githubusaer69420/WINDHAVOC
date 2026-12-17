@@ -5,6 +5,7 @@ local pathfindingService = game:GetService('PathfindingService');
 local runService = game:GetService('RunService');
 
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
+local ragdollModule = require(replicatedStorage:WaitForChild('Ragdoll'));
 
 local template = replicatedStorage:WaitForChild('Resident');
 
@@ -87,6 +88,17 @@ local configuration = {
 	debrisTypeAttribute = 'DebrisType',
 	debrisMinSpeed = 10,
 	debrisHitCooldown = 0.5,
+	aliveWindScale = 0.15,
+	aliveWindMaxSpeed = 45,
+	aliveWindResponse = 3,
+	deadWindScale = 0.6,
+	deadWindResponse = 4,
+	windMinSpeed = 1,
+	doorOpenSoundId = 'rbxassetid://139641704350649',
+	doorCloseSoundId = 'rbxassetid://140470748655921',
+	doorSoundVolume = 0.6,
+	doorSoundMaxDistance = 60,
+	doorSoundPitchVariation = 0.08,
 	debrisDamage = {
 		Wire = math.huge,
 		Walls = 35,
@@ -140,10 +152,13 @@ local function stabilizeNpcHumanoid(model)
 	if not humanoid then return end;
 
 	humanoid.PlatformStand = false;
+	humanoid.BreakJointsOnDeath = false;
+	humanoid.RequiresNeck = false;
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false);
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false);
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding, false);
 end;
+
 
 local function clampUpwardVelocity(rootPart)
 	if not rootPart or not rootPart.Parent or rootPart.Anchored then return end;
@@ -571,6 +586,28 @@ local function initDoorProtection(door, collisions)
 	door.DescendantAdded:Connect(lockPart);
 end;
 
+local function createDoorSound(parent, name, soundId)
+	if not soundId or soundId == '' then return nil end;
+
+	local sound = Instance.new('Sound');
+
+	sound.Name = name;
+	sound.SoundId = soundId;
+	sound.Volume = configuration.doorSoundVolume;
+	sound.RollOffMode = Enum.RollOffMode.Linear;
+	sound.RollOffMaxDistance = configuration.doorSoundMaxDistance;
+	sound.Parent = parent;
+
+	return sound;
+end;
+
+local function playDoorSound(sound)
+	if not sound or not sound.Parent then return end;
+
+	sound.PlaybackSpeed = 1 + random:NextNumber(-configuration.doorSoundPitchVariation, configuration.doorSoundPitchVariation);
+	sound:Play();
+end;
+
 local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	local widthAxis, width = getWidthAxis(primary);
 	local hingeOffset = widthAxis * (width / 2) * hingeSide;
@@ -589,6 +626,9 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	initDoorProtection(door, collisions);
 
 	local latestGoal = 0;
+	
+	local openSound = createDoorSound(primary, 'DoorOpenSound', configuration.doorOpenSoundId);
+	local closeSound = createDoorSound(primary, 'DoorCloseSound', configuration.doorCloseSoundId);
 
 	progress.Changed:Connect(function(value)
 		local rotation = CFrame.new(hinge) * CFrame.Angles(0, angle * value, 0) * CFrame.new(-hinge);
@@ -604,8 +644,9 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 		local target = 0;
 
 		if goal > 0 then
+			playDoorSound(openSound);
 			target = mode == 'in' and -1 or 1;
-
+			
 			for part in collisions do
 				if part.Parent then
 					part.CanCollide = false;
@@ -626,6 +667,7 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 		tween.Completed:Wait();
 
 		if goal == 0 and latestGoal == 0 then
+			playDoorSound(closeSound);
 			for part, original in collisions do
 				if part.Parent then
 					part.CanCollide = original;
@@ -1462,7 +1504,49 @@ local function startRetreat(resident)
 	resident.thread = task.spawn(retreatHome, resident);
 end;
 
+local function collectBodyParts(model)
+	local parts = {};
+
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA('BasePart') then
+			table.insert(parts, descendant);
+		end;
+	end;
+
+	return parts;
+end;
+
+local function ragdollResident(resident)
+	local model = resident.model;
+
+	if not model or not model.Parent then return end;
+
+	local humanoid = model:FindFirstChildOfClass('Humanoid');
+	local rootPart = model:FindFirstChild('HumanoidRootPart');
+
+	if not humanoid or not rootPart then return end;
+
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true);
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding, true);
+
+	pcall(function()
+		rootPart:SetNetworkOwner(nil);
+	end);
+
+	model:SetAttribute('Ragdoll', 1);
+
+	local success, message = pcall(ragdollModule.Ragdoll, model, true);
+
+	if not success then
+		warn('Resident Handler: ragdoll failed ' .. tostring(message));
+	end;
+
+	resident.bodyParts = collectBodyParts(model);
+end;
+
 local function killResident(resident)
+	if resident.dead then return end;
+
 	resident.dead = true;
 	resident.outside = false;
 	resident.roamTarget = nil;
@@ -1472,6 +1556,7 @@ local function killResident(resident)
 	end;
 
 	task.spawn(clearDoorHold, resident);
+	ragdollResident(resident);
 end;
 
 local function damageResident(resident, amount)
@@ -1659,6 +1744,66 @@ local function watchForStorm()
 	end;
 end;
 
+local function pushDeadResident(resident, deltaTime)
+	local model = resident.model;
+
+	if not model or not model.Parent or not resident.bodyParts then return end;
+
+	local rootPart = model:FindFirstChild('HumanoidRootPart');
+
+	if not rootPart then return end;
+
+	local wind = TyphoonSimulation.GetWindVelocity(rootPart.Position) * configuration.deadWindScale;
+
+	if wind.Magnitude < configuration.windMinSpeed then return end;
+
+	local blend = math.min(deltaTime * configuration.deadWindResponse, 1);
+
+	for _, part in resident.bodyParts do
+		if part.Parent and not part.Anchored and part.AssemblyRootPart == part then
+			part:ApplyImpulse((wind - part.AssemblyLinearVelocity) * part.AssemblyMass * blend);
+		end;
+	end;
+end;
+
+local function pushLivingResident(resident, deltaTime)
+	local model = resident.model;
+
+	if not model or not model.Parent then return end;
+
+	local humanoid = model:FindFirstChildOfClass('Humanoid');
+	local rootPart = model:FindFirstChild('HumanoidRootPart');
+
+	if not humanoid or not rootPart or humanoid.Health <= 0 or rootPart.Anchored then return end;
+
+	local wind = TyphoonSimulation.GetWindVelocity(rootPart.Position);
+	local flatWind = Vector3.new(wind.X, 0, wind.Z) * configuration.aliveWindScale;
+
+	if flatWind.Magnitude < configuration.windMinSpeed then return end;
+
+	if flatWind.Magnitude > configuration.aliveWindMaxSpeed then
+		flatWind = flatWind.Unit * configuration.aliveWindMaxSpeed;
+	end;
+
+	local velocity = rootPart.AssemblyLinearVelocity;
+	local flatVelocity = Vector3.new(velocity.X, 0, velocity.Z);
+	local blend = math.min(deltaTime * configuration.aliveWindResponse, 1);
+
+	rootPart:ApplyImpulse((flatWind - flatVelocity) * rootPart.AssemblyMass * blend);
+end;
+
+local function applyWind(deltaTime)
+	if not TyphoonSimulation.IsRunning() then return end;
+
+	for _, resident in residents do
+		if resident.dead then
+			pushDeadResident(resident, deltaTime);
+		elseif resident.outside then
+			pushLivingResident(resident, deltaTime);
+		end;
+	end;
+end;
+
 local function clearResidents()
 	for _, resident in residents do
 		if coroutine.status(resident.thread) ~= 'dead' then
@@ -1782,6 +1927,7 @@ if not game:IsLoaded() then
 end;
 
 task.spawn(watchForStorm);
+runService.Heartbeat:Connect(applyWind);
 
 local currentMap = workspace:WaitForChild('CurrentMap');
 
