@@ -1,0 +1,301 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local pathfindingService = game:GetService('PathfindingService');
+
+local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
+local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
+
+local configuration = {
+	templateName = 'Resident',
+	residentsPerHouse = 1,
+	walkSpeed = 8,
+	leaveDelay = NumberRange.new(2, 10),
+	visitDuration = NumberRange.new(5, 12),
+	homeDuration = NumberRange.new(5, 15),
+	updateInterval = 0.5,
+	destinationPatterns = {'school', 'grocery', 'store', 'shop'},
+	homePatterns = {'house'},
+};
+
+local random = Random.new();
+
+local residents = {};
+local activeMap = nil;
+local stormActive = false;
+
+local function randomFromRange(range)
+	return random:NextNumber(range.Min, range.Max);
+end;
+
+local function getMapModel()
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	if not currentMap then
+		return nil;
+	end;
+
+	return currentMap:FindFirstChildOfClass('Model');
+end;
+
+local function matchesPatterns(structureName, patterns)
+	local lowered = structureName:lower();
+
+	for _, pattern in patterns do
+		if string.find(lowered, pattern, 1, true) then
+			return true;
+		end;
+	end;
+
+	return false;
+end;
+
+local function getStructures(mapModel, patterns)
+	local structures = {};
+
+	for _, structure in mapModel:GetChildren() do
+		if structure:IsA('Model') and matchesPatterns(structure.Name, patterns) then
+			table.insert(structures, structure);
+		end;
+	end;
+
+	return structures;
+end;
+
+local function isStructureStanding(structure)
+	local structureTable = DestructionService.GetStructureTable(structure.Name);
+
+	return structure.Parent ~= nil;
+end;
+
+local function getDoorPosition(structure)
+	return structure:GetPivot().Position;
+end;
+
+local function getOutsidePosition(structure)
+	return getDoorPosition(structure);
+end;
+
+local function getInsidePosition(structure)
+	return structure:GetPivot().Position;
+end;
+
+local function pickDestination(home)
+	local destinations = getStructures(activeMap, configuration.destinationPatterns);
+
+	if #destinations == 0 then
+		return nil;
+	end;
+
+	return destinations[random:NextInteger(1, #destinations)];
+end;
+
+local function computePath(startPosition, goalPosition)
+	local path = pathfindingService:CreatePath();
+
+	return {goalPosition};
+end;
+
+local function createResident(home)
+	local resident = {
+		model = nil,
+		humanoid = nil,
+		home = home,
+		destination = nil,
+		location = home,
+		isInside = true,
+		thread = nil,
+	};
+
+	return resident;
+end;
+
+local function setResidentVisible(resident, visible)
+end;
+
+local function isResidentAlive(resident)
+	return resident.humanoid ~= nil and resident.humanoid.Health > 0;
+end;
+
+local function canContinue(resident)
+	return not stormActive and isResidentAlive(resident) and isStructureStanding(resident.home);
+end;
+
+local function walkTo(resident, goalPosition)
+	if not resident.model then return false end;
+
+	local waypoints = computePath(resident.model:GetPivot().Position, goalPosition);
+
+	for _, waypoint in waypoints do
+	end;
+
+	return true;
+end;
+
+local function exitStructure(resident, structure)
+	setResidentVisible(resident, true);
+
+	walkTo(resident, getOutsidePosition(structure));
+
+	resident.isInside = false;
+end;
+
+local function enterStructure(resident, structure)
+	walkTo(resident, getInsidePosition(structure));
+
+	setResidentVisible(resident, false);
+
+	resident.location = structure;
+	resident.isInside = true;
+end;
+
+local function visitDestination(resident)
+	resident.destination = pickDestination(resident.home);
+
+	if not resident.destination then return false end;
+
+	exitStructure(resident, resident.home);
+
+	if not walkTo(resident, getOutsidePosition(resident.destination)) then return false end;
+
+	enterStructure(resident, resident.destination);
+
+	task.wait(randomFromRange(configuration.visitDuration));
+
+	exitStructure(resident, resident.destination);
+
+	return true;
+end;
+
+local function returnHome(resident)
+	if not walkTo(resident, getOutsidePosition(resident.home)) then return false end;
+
+	enterStructure(resident, resident.home);
+
+	resident.destination = nil;
+
+	return true;
+end;
+
+local function runRoutine(resident)
+	while canContinue(resident) do
+		task.wait(randomFromRange(configuration.leaveDelay));
+
+		if visitDestination(resident) then
+			returnHome(resident);
+		end;
+
+		task.wait(randomFromRange(configuration.homeDuration));
+	end;
+end;
+
+local function stopRoutine(resident)
+	if resident.thread and coroutine.status(resident.thread) ~= 'dead' then
+		task.cancel(resident.thread);
+	end;
+
+	resident.thread = nil;
+end;
+
+local function startRoutine(resident)
+	stopRoutine(resident);
+
+	resident.thread = task.spawn(runRoutine, resident);
+end;
+
+local function shelterResident(resident)
+	stopRoutine(resident);
+
+	resident.thread = task.spawn(returnHome, resident);
+end;
+
+local function removeResident(resident)
+	stopRoutine(resident);
+
+	if resident.model then
+		resident.model:Destroy();
+	end;
+
+	local index = table.find(residents, resident);
+
+	if index then
+		table.remove(residents, index);
+	end;
+end;
+
+local function clearResidents()
+	for index = #residents, 1, -1 do
+		removeResident(residents[index]);
+	end;
+end;
+
+local function spawnResidents(mapModel)
+	for _, home in getStructures(mapModel, configuration.homePatterns) do
+		for _ = 1, configuration.residentsPerHouse do
+			local resident = createResident(home);
+
+			table.insert(residents, resident);
+
+			startRoutine(resident);
+		end;
+	end;
+end;
+
+local function onMapChanged(mapModel)
+	clearResidents();
+
+	activeMap = mapModel;
+
+	if activeMap then
+		spawnResidents(activeMap);
+	end;
+end;
+
+local function onStormStarted()
+	for _, resident in residents do
+		shelterResident(resident);
+	end;
+end;
+
+local function onStormEnded()
+	for _, resident in residents do
+		startRoutine(resident);
+	end;
+end;
+
+local function checkResidents()
+	for index = #residents, 1, -1 do
+		local resident = residents[index];
+
+		if resident.model and not isResidentAlive(resident) then
+			removeResident(resident);
+		end;
+	end;
+end;
+
+local function update()
+	local mapModel = getMapModel();
+
+	if mapModel ~= activeMap then
+		onMapChanged(mapModel);
+	end;
+
+	local isRunning = TyphoonSimulation.IsRunning();
+
+	if isRunning ~= stormActive then
+		stormActive = isRunning;
+
+		if stormActive then
+			onStormStarted();
+		else
+			onStormEnded();
+		end;
+	end;
+
+	checkResidents();
+end;
+
+while true do
+	update();
+
+	task.wait(configuration.updateInterval);
+end;
