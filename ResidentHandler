@@ -1,6 +1,7 @@
 local replicatedStorage = game:GetService('ReplicatedStorage');
 local collectionService = game:GetService('CollectionService');
 local tweenService = game:GetService('TweenService');
+local pathfindingService = game:GetService('PathfindingService');
 
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
 
@@ -12,6 +13,8 @@ local configuration = {
 	spawnPartName = 'NPCSpawn',
 	spawnFolderName = 'NPCSpawns',
 	residentFolderName = 'Residents',
+	stopPartName = 'NPCSTOP',
+	npcScale = 1.1,
 	spawnPartSize = Vector3.new(2, 2, 1),
 	spawnPartGap = 2,
 	spawnPartTransparency = 0.5,
@@ -21,18 +24,32 @@ local configuration = {
 	doorCloseDelay = 0.5,
 	doubleDoorRange = 1.5,
 	walkSpeed = 8,
-	walkDistance = 10,
+	walkDistance = 10, -- fallback if NPCSTOP doesn't exist
 	leaveDelay = NumberRange.new(5, 30),
 	stormCheckInterval = 0.5,
 	settleInterval = 0.1,
 	settleChecks = 3,
 	settleMaxAttempts = 100,
 	housePatterns = {'house'},
+
+	-- brain
+	destinationPatterns = {'school', 'grocery'}, -- structure names containing these are destinations
+	frontDistance = 4, -- how far in front of a door the npc stands before opening it
+	visitDuration = NumberRange.new(5, 15), -- time spent inside a destination
+	forgetChance = 0.3, -- chance to forget something at the stop position
+	maxForgetAttempts = 2, -- the last attempt auto-chooses instead of forgetting
+	autoDestinationChance = 0.5, -- on the last forget attempt: destination (else stay home)
+	anotherDestinationChance = 0.5, -- after a destination: another one (else go home)
+	arriveDistance = 1.5,
+	maxMoveAttempts = 20,
 };
 
 local random = Random.new();
 
 local residents = {};
+local destinations = {};
+local doorControllers = {};
+local mapDoors = {};
 local activeMap = nil;
 
 local function waitForMapToSettle(mapModel)
@@ -114,7 +131,7 @@ local function getDoors(mapModel)
 	return doors;
 end;
 
-local function getBehindCFrame(primary, structure)
+local function getInwardDirection(primary, structure)
 	local size = primary.Size;
 	local direction = size.X < size.Z and primary.CFrame.RightVector or primary.CFrame.LookVector;
 	local toCenter = structure:GetPivot().Position - primary.Position;
@@ -123,10 +140,28 @@ local function getBehindCFrame(primary, structure)
 		direction = -direction;
 	end;
 
+	return direction;
+end;
+
+local function getBehindCFrame(primary, structure)
+	local size = primary.Size;
+	local direction = getInwardDirection(primary, structure);
 	local distance = math.min(size.X, size.Z) / 2 + configuration.spawnPartSize.Z / 2 + configuration.spawnPartGap;
 	local position = primary.Position + direction * distance;
 
 	return CFrame.lookAt(position, position - direction);
+end;
+
+-- returns the spot in front of the door (outside) and the spot just inside, both at floor level
+local function getSidePositions(primary, structure)
+	local size = primary.Size;
+	local direction = getInwardDirection(primary, structure);
+	local floorY = primary.Position.Y - size.Y / 2;
+	local distance = math.min(size.X, size.Z) / 2 + configuration.frontDistance;
+	local front = primary.Position - direction * distance;
+	local inside = primary.Position + direction * distance;
+
+	return Vector3.new(front.X, floorY, front.Z), Vector3.new(inside.X, floorY, inside.Z);
 end;
 
 local function createSpawnPart(primary, structure)
@@ -186,14 +221,14 @@ local function getHingeSide(door, primary, structure, doors)
 	return -1;
 end;
 
-local function createDoorSwing(door, primary, spawnPart, hingeSide)
+local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	local widthAxis, width = getWidthAxis(primary);
 	local hingeOffset = widthAxis * (width / 2) * hingeSide;
 	local hinge = primary.Position + hingeOffset;
 	local angle = math.rad(configuration.doorOpenAngle);
 	local swingDirection = CFrame.Angles(0, angle, 0) * -hingeOffset;
 
-	if swingDirection:Dot(spawnPart.Position - primary.Position) > 0 then
+	if swingDirection:Dot(insidePosition - primary.Position) > 0 then
 		angle = -angle;
 	end;
 
@@ -222,8 +257,47 @@ local function createDoorSwing(door, primary, spawnPart, hingeSide)
 	end;
 end;
 
+-- shared door controller so several npcs can use the same destination door safely
+local function getDoorController(destination)
+	local controller = doorControllers[destination.door];
+
+	if controller then
+		return controller;
+	end;
+
+	local swing = createDoorSwing(
+		destination.door,
+		destination.primary,
+		destination.insidePosition,
+		getHingeSide(destination.door, destination.primary, destination.structure, mapDoors)
+	);
+
+	controller = {users = 0};
+
+	function controller.open()
+		controller.users += 1;
+
+		swing(1);
+	end;
+
+	function controller.close()
+		controller.users = math.max(controller.users - 1, 0);
+
+		if controller.users == 0 then
+			swing(0);
+		end;
+	end;
+
+	doorControllers[destination.door] = controller;
+
+	return controller;
+end;
+
 local function spawnNpc(resident)
 	local model = template:Clone();
+
+	model:ScaleTo(configuration.npcScale);
+
 	local boxCFrame, boxSize = model:GetBoundingBox();
 	local lift = model:GetPivot().Position.Y - (boxCFrame.Position.Y - boxSize.Y / 2);
 	local floorY = resident.primary.Position.Y - resident.primary.Size.Y / 2;
@@ -238,39 +312,232 @@ local function spawnNpc(resident)
 	return model;
 end;
 
-local function walkForward(resident)
+local function getParts(resident)
+	if not resident.model then
+		return nil, nil;
+	end;
+
 	local humanoid = resident.model:FindFirstChildOfClass('Humanoid');
 	local rootPart = resident.model:FindFirstChild('HumanoidRootPart');
 
 	if not humanoid or not rootPart then
 		warn('Resident Handler: the Resident template needs a Humanoid and a HumanoidRootPart');
 
-		return;
+		return nil, nil;
 	end;
 
 	humanoid.WalkSpeed = configuration.walkSpeed;
-	humanoid:MoveTo(rootPart.Position + resident.spawnPart.CFrame.LookVector * configuration.walkDistance);
-	humanoid.MoveToFinished:Wait();
+
+	return humanoid, rootPart;
+end;
+
+local function flatDistance(a, b)
+	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude;
+end;
+
+-- straight line walk (MoveTo times out after ~8s, so keep going until we arrive)
+local function walkDirect(humanoid, rootPart, target)
+	local attempts = 0;
+
+	while attempts < configuration.maxMoveAttempts and flatDistance(rootPart.Position, target) > configuration.arriveDistance do
+		humanoid:MoveTo(target);
+		humanoid.MoveToFinished:Wait();
+
+		attempts += 1;
+	end;
+end;
+
+-- pathfinding walk, falls back to a straight line if no path is found
+local function followPath(resident, target)
+	local humanoid, rootPart = getParts(resident);
+
+	if not humanoid then return end;
+
+	local path = pathfindingService:CreatePath({
+		AgentRadius = 2,
+		AgentHeight = 5,
+		AgentCanJump = true,
+	});
+
+	local success = pcall(function()
+		path:ComputeAsync(rootPart.Position, target);
+	end);
+
+	if not success or path.Status ~= Enum.PathStatus.Success then
+		walkDirect(humanoid, rootPart, target);
+
+		return;
+	end;
+
+	for _, waypoint in path:GetWaypoints() do
+		if waypoint.Action == Enum.PathWaypointAction.Jump then
+			humanoid.Jump = true;
+		end;
+
+		humanoid:MoveTo(waypoint.Position);
+		humanoid.MoveToFinished:Wait();
+	end;
+
+	walkDirect(humanoid, rootPart, target);
+end;
+
+local function getStopTarget(rootPart, direction)
+	local stopPart = workspace:FindFirstChild(configuration.stopPartName);
+
+	if not stopPart then
+		warn('Resident Handler: ' .. configuration.stopPartName .. ' not found, using walkDistance');
+
+		return rootPart.Position + direction * configuration.walkDistance;
+	end;
+
+	local distance = (stopPart.Position - rootPart.Position):Dot(direction);
+
+	if distance <= 0 then
+		return rootPart.Position;
+	end;
+
+	return rootPart.Position + direction * distance;
+end;
+
+local function walkForward(resident)
+	local humanoid, rootPart = getParts(resident);
+
+	if not humanoid then
+		return false;
+	end;
+
+	local direction = resident.spawnPart.CFrame.LookVector;
+	local target = getStopTarget(rootPart, direction);
+
+	walkDirect(humanoid, rootPart, target);
+
+	resident.stopPosition = rootPart.Position;
+
+	return true;
+end;
+
+-- BRAIN
+
+local function getOptions(resident)
+	local options = {};
+
+	for _, destination in destinations do
+		if not resident.visited[destination.structure] then
+			table.insert(options, destination);
+		end;
+	end;
+
+	return options;
+end;
+
+local function visitDestination(resident, destination)
+	-- remembered for this resident's whole lifetime, even after despawning
+	resident.visited[destination.structure] = true;
+
+	local humanoid, rootPart = getParts(resident);
+
+	if not humanoid then return end;
+
+	local controller = getDoorController(destination);
+
+	followPath(resident, destination.frontPosition);
+
+	controller.open();
+	walkDirect(humanoid, rootPart, destination.insidePosition);
+	task.wait(configuration.doorCloseDelay);
+	controller.close();
+
+	task.wait(random:NextNumber(configuration.visitDuration.Min, configuration.visitDuration.Max));
+
+	controller.open();
+	walkDirect(humanoid, rootPart, destination.frontPosition);
+	task.wait(configuration.doorCloseDelay);
+	controller.close();
+
+	followPath(resident, resident.stopPosition);
+end;
+
+local function goHome(resident)
+	local humanoid, rootPart = getParts(resident);
+
+	if humanoid then
+		followPath(resident, resident.frontPosition);
+
+		resident.swingDoor(1);
+		walkDirect(humanoid, rootPart, resident.spawnPart.Position);
+		task.wait(configuration.doorCloseDelay);
+		resident.swingDoor(0);
+	end;
+
+	if resident.model then
+		resident.model:Destroy();
+		resident.model = nil;
+	end;
+end;
+
+local function runOuting(resident)
+	local goToDestination = true;
+
+	-- forgetting
+	if resident.forgetAttempts < configuration.maxForgetAttempts and random:NextNumber() < configuration.forgetChance then
+		resident.forgetAttempts += 1;
+
+		if resident.forgetAttempts < configuration.maxForgetAttempts then
+			print('npc forgot something');
+
+			goHome(resident);
+
+			return;
+		end;
+
+		-- last attempt: no more forgetting, just pick stay home or destination
+		goToDestination = random:NextNumber() < configuration.autoDestinationChance;
+	end;
+
+	-- destinations
+	while goToDestination do
+		local options = getOptions(resident);
+
+		if #options == 0 then break end;
+
+		visitDestination(resident, options[random:NextInteger(1, #options)]);
+
+		goToDestination = #getOptions(resident) > 0 and random:NextNumber() < configuration.anotherDestinationChance;
+	end;
+
+	goHome(resident);
 end;
 
 local function runRoutine(resident)
-	task.wait(random:NextNumber(configuration.leaveDelay.Min, configuration.leaveDelay.Max));
+	-- no options left means the npc just stays home
+	while #getOptions(resident) > 0 do
+		task.wait(random:NextNumber(configuration.leaveDelay.Min, configuration.leaveDelay.Max));
 
-	while TyphoonSimulation.IsRunning() do
-		task.wait(configuration.stormCheckInterval);
+		while TyphoonSimulation.IsRunning() do
+			task.wait(configuration.stormCheckInterval);
+		end;
+
+		if not resident.primary:IsDescendantOf(workspace) then return end;
+
+		spawnNpc(resident);
+
+		resident.swingDoor(1);
+
+		local walked = walkForward(resident);
+
+		task.wait(configuration.doorCloseDelay);
+
+		resident.swingDoor(0);
+
+		if not walked then
+			resident.model:Destroy();
+			resident.model = nil;
+
+			return;
+		end;
+
+		runOuting(resident);
 	end;
-
-	if not resident.primary:IsDescendantOf(workspace) then return end;
-
-	spawnNpc(resident);
-
-	resident.swingDoor(1);
-
-	walkForward(resident);
-
-	task.wait(configuration.doorCloseDelay);
-
-	resident.swingDoor(0);
 end;
 
 local function clearResidents()
@@ -287,10 +554,42 @@ local function clearResidents()
 	end;
 
 	table.clear(residents);
+	table.clear(destinations);
+	table.clear(doorControllers);
+	table.clear(mapDoors);
+end;
+
+local function setupDestinations(doors)
+	local seen = {};
+
+	for _, door in doors do
+		local primary = getDoorPrimary(door);
+		local structure = getDoorStructure(door);
+
+		if primary and structure and not seen[structure] then
+			if matchesPatterns(structure.Name, configuration.destinationPatterns) then
+				seen[structure] = true;
+
+				local frontPosition, insidePosition = getSidePositions(primary, structure);
+
+				table.insert(destinations, {
+					structure = structure,
+					door = door,
+					primary = primary,
+					frontPosition = frontPosition,
+					insidePosition = insidePosition,
+				});
+			end;
+		end;
+	end;
 end;
 
 local function setupResidents(mapModel)
 	local doors = getDoors(mapModel);
+
+	mapDoors = doors;
+
+	setupDestinations(doors);
 
 	for _, door in doors do
 		local primary = getDoorPrimary(door);
@@ -300,13 +599,18 @@ local function setupResidents(mapModel)
 			if matchesPatterns(structure.Name, configuration.housePatterns) then
 				local spawnPart = createSpawnPart(primary, structure);
 				local hingeSide = getHingeSide(door, primary, structure, doors);
+				local frontPosition = getSidePositions(primary, structure);
 
 				local resident = {
 					model = nil,
 					primary = primary,
 					spawnPart = spawnPart,
-					swingDoor = createDoorSwing(door, primary, spawnPart, hingeSide),
+					swingDoor = createDoorSwing(door, primary, spawnPart.Position, hingeSide),
 					thread = nil,
+					frontPosition = frontPosition,
+					stopPosition = frontPosition,
+					visited = {},
+					forgetAttempts = 0,
 				};
 
 				table.insert(residents, resident);
