@@ -3,7 +3,6 @@ local collectionService = game:GetService('CollectionService');
 local tweenService = game:GetService('TweenService');
 local pathfindingService = game:GetService('PathfindingService');
 local runService = game:GetService('RunService');
-local physicsService = game:GetService('PhysicsService');
 
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
 
@@ -29,42 +28,48 @@ local configuration = {
 	doorCloseDelay = 0.5,
 	doubleDoorRange = 1.5,
 	walkSpeed = 24,
-	walkDistance = 10, -- fallback if NPCSTOP doesn't exist
-	avoidanceRadius = 6.0, -- distance in studs at which NPCs steer around each other
-	avoidanceLookAhead = 4.5, -- how far ahead of the current position the steered waypoint is placed
-	avoidanceStrength = 4.5, -- how strongly an NPC steps laterally to pass another NPC
-	wallCheckDistance = 4.5, -- horizontal raycast clearance distance in studs
-	wallWhiskerAngle = math.rad(35), -- left/right check angle to spot corners and walls early
-	steerRaycastInterval = 0.12, -- seconds between wall raycast refreshes per walking NPC
-	maxUpwardVelocity = 2, -- prevents upward float/pop impulses when crossing paths
-	roamPadding = 3, -- inset from structure bounding box edges when picking roam points
-	roamCandidateAttempts = 20, -- max sampled roam points checked for floor + path reachability
-	maxRoamFloorDelta = 3.5, -- max vertical height difference allowed for a valid interior roam spot
-	agentRadius = 1.35, -- smaller radius so NPCs can navigate narrow grocery store aisles
-	leaveDelay = NumberRange.new(1,1),
+	walkDistance = 10,
+	personalSpace = 3.5,
+	neighborRange = 18,
+	neighborHeightRange = 6,
+	timeHorizon = 0.8,
+	steerAngles = {0, -20, 20, -40, 40, -65, 65, -90, 90},
+	conflictWeight = 10,
+	sideSwitchCost = 0.3,
+	probeDistance = 4.5,
+	probeRadius = 1,
+	yieldPenalty = 0.5,
+	yieldTimeout = 1.2,
+	waypointDistance = 2,
+	stuckDistance = 0.5,
+	stuckTimeout = 1,
+	queueSpacing = 4,
+	queueCheckInterval = 0.1,
+	maxUpwardVelocity = 2,
+	roamPadding = 3,
+	roamCandidateAttempts = 20,
+	maxRoamFloorDelta = 3.5,
+	agentRadius = 1.35,
+	leaveDelay = NumberRange.new(1, 1),
 	stormCheckInterval = 0.5,
 	settleInterval = 0.1,
 	settleChecks = 3,
 	settleMaxAttempts = 100,
 	housePatterns = {'house'},
-	doorEnterSwing = 'in', -- which way doors swing when walking IN: 'in' or 'out'
-	doorwayDistance = 1.5, -- how far outside the door the npc steps before heading to the knob side
-	knobSideOffset = 2, -- how far past the door frame the npc stands on the knob side
-
-	-- fallback walk animation (R6)
+	doorEnterSwing = 'in',
+	doorwayDistance = 1.5,
+	knobSideOffset = 2,
 	useFallbackWalkAnimation = true,
 	walkAnimationId = 'rbxassetid://180426354',
 	walkAnimationFadeTime = 0.15,
 	walkAnimationBaseSpeed = 16,
-
-	-- brain
-	destinationPatterns = {'school', 'grocery'}, -- structure names containing these are destinations
-	frontDistance = 6, -- how far in front of a door the npc stands before opening it
-	visitDuration = NumberRange.new(8, 18), -- time spent roaming inside a destination before leaving
-	forgetChance = 0.3, -- chance to forget something at the stop position
-	maxForgetAttempts = 2, -- the last attempt auto-chooses instead of forgetting
-	autoDestinationChance = 0.5, -- on the last forget attempt: destination (else stay home)
-	anotherDestinationChance = 0.5, -- after a destination: another one (else go home)
+	destinationPatterns = {'school', 'grocery'},
+	frontDistance = 6,
+	visitDuration = NumberRange.new(8, 18),
+	forgetChance = 0.3,
+	maxForgetAttempts = 2,
+	autoDestinationChance = 0.5,
+	anotherDestinationChance = 0.5,
 	arriveDistance = 1.5,
 	maxMoveAttempts = 20,
 	moveTimeout = 6,
@@ -81,11 +86,11 @@ local accessoriesFolder = replicatedStorage:FindFirstChild(configuration.accesso
 local residents = {};
 local destinations = {};
 local doorControllers = {};
-local mapDoors = {};
 local activeMap = nil;
 
 local sharedRaycastParams = RaycastParams.new();
 sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude;
+sharedRaycastParams.RespectCanCollide = true;
 
 local function refreshRaycastFilter()
 	local ignoreList = {};
@@ -97,11 +102,13 @@ local function refreshRaycastFilter()
 	end;
 
 	local spawnsFolder = workspace:FindFirstChild(configuration.spawnFolderName);
+
 	if spawnsFolder then
 		table.insert(ignoreList, spawnsFolder);
 	end;
 
 	local residentsFolder = workspace:FindFirstChild(configuration.residentFolderName);
+
 	if residentsFolder then
 		table.insert(ignoreList, residentsFolder);
 	end;
@@ -109,31 +116,10 @@ local function refreshRaycastFilter()
 	sharedRaycastParams.FilterDescendantsInstances = ignoreList;
 end;
 
-local function setupNpcCollisionGroup()
-	local groupName = configuration.npcCollisionGroup;
-
-	pcall(function()
-		if workspace.RegisterCollisionGroup then
-			workspace:RegisterCollisionGroup(groupName);
-		else
-			physicsService:RegisterCollisionGroup(groupName);
-		end;
-	end);
-
-	pcall(function()
-		if workspace.CollisionGroupSetCollidable then
-			workspace:CollisionGroupSetCollidable(groupName, groupName, false);
-		else
-			physicsService:CollisionGroupSetCollidable(groupName, groupName, false);
-		end;
-	end);
-end;
-
 local function stabilizeNpcHumanoid(model)
 	local humanoid = model and model:FindFirstChildOfClass('Humanoid');
-	if not humanoid then
-		return;
-	end;
+
+	if not humanoid then return end;
 
 	humanoid.PlatformStand = false;
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false);
@@ -142,13 +128,12 @@ local function stabilizeNpcHumanoid(model)
 end;
 
 local function clampUpwardVelocity(rootPart)
-	if not rootPart or not rootPart.Parent or rootPart.Anchored then
-		return;
-	end;
+	if not rootPart or not rootPart.Parent or rootPart.Anchored then return end;
 
-	local vel = rootPart.AssemblyLinearVelocity;
-	if vel.Y > configuration.maxUpwardVelocity then
-		rootPart.AssemblyLinearVelocity = Vector3.new(vel.X, configuration.maxUpwardVelocity, vel.Z);
+	local velocity = rootPart.AssemblyLinearVelocity;
+
+	if velocity.Y > configuration.maxUpwardVelocity then
+		rootPart.AssemblyLinearVelocity = Vector3.new(velocity.X, configuration.maxUpwardVelocity, velocity.Z);
 	end;
 end;
 
@@ -159,32 +144,34 @@ local function attachWalkAnimation(model)
 
 	local humanoid = model and model:FindFirstChildOfClass('Humanoid');
 	local rootPart = model and model:FindFirstChild('HumanoidRootPart');
-	if not humanoid or not rootPart then
-		return;
-	end;
+
+	if not humanoid or not rootPart then return end;
 
 	local existingAnimate = model:FindFirstChild('Animate');
+
 	if existingAnimate then
 		existingAnimate:Destroy();
 	end;
 
 	local animator = humanoid:FindFirstChildOfClass('Animator');
+
 	if not animator then
 		animator = Instance.new('Animator');
 		animator.Parent = humanoid;
 	end;
 
-	local anim = Instance.new('Animation');
-	anim.Name = 'ResidentWalkAnim';
-	anim.AnimationId = configuration.walkAnimationId;
-	anim.Parent = animator;
+	local animation = Instance.new('Animation');
+	animation.Name = 'ResidentWalkAnim';
+	animation.AnimationId = configuration.walkAnimationId;
+	animation.Parent = animator;
 
-	local ok, track = pcall(function()
-		return animator:LoadAnimation(anim);
+	local success, track = pcall(function()
+		return animator:LoadAnimation(animation);
 	end);
 
-	if not ok or not track then
+	if not success or not track then
 		warn('Resident Handler: failed to load walk animation ' .. tostring(configuration.walkAnimationId));
+
 		return;
 	end;
 
@@ -192,42 +179,39 @@ local function attachWalkAnimation(model)
 	track.Priority = Enum.AnimationPriority.Movement;
 
 	local baseSpeed = math.max(configuration.walkAnimationBaseSpeed, 1);
+	local heartbeatConnection;
 
-	local hbConn;
-	hbConn = runService.Heartbeat:Connect(function()
+	heartbeatConnection = runService.Heartbeat:Connect(function()
 		if not model.Parent or not rootPart.Parent or humanoid.Health <= 0 then
 			if track.IsPlaying then
 				track:Stop(configuration.walkAnimationFadeTime);
 			end;
-			if hbConn then
-				hbConn:Disconnect();
-			end;
+
+			heartbeatConnection:Disconnect();
+
 			return;
 		end;
 
-		local flatVel = Vector3.new(rootPart.AssemblyLinearVelocity.X, 0, rootPart.AssemblyLinearVelocity.Z);
-		local speed = flatVel.Magnitude;
+		local flatVelocity = Vector3.new(rootPart.AssemblyLinearVelocity.X, 0, rootPart.AssemblyLinearVelocity.Z);
+		local speed = flatVelocity.Magnitude;
 		local isMoving = speed > 0.4 or humanoid.MoveDirection.Magnitude > 0.1;
 
 		if isMoving then
 			local effectiveSpeed = speed > 0.4 and speed or humanoid.WalkSpeed;
-			local speedRatio = math.clamp(effectiveSpeed / baseSpeed, 0.25, 2.5);
-			track:AdjustSpeed(speedRatio);
+
+			track:AdjustSpeed(math.clamp(effectiveSpeed / baseSpeed, 0.25, 2.5));
 
 			if not track.IsPlaying then
 				track:Play(configuration.walkAnimationFadeTime);
 			end;
-		else
-			if track.IsPlaying then
-				track:Stop(configuration.walkAnimationFadeTime);
-			end;
+		elseif track.IsPlaying then
+			track:Stop(configuration.walkAnimationFadeTime);
 		end;
 	end);
 
 	model.Destroying:Connect(function()
-		if hbConn then
-			hbConn:Disconnect();
-		end;
+		heartbeatConnection:Disconnect();
+
 		if track.IsPlaying then
 			track:Stop(0);
 		end;
@@ -236,48 +220,44 @@ end;
 
 local function attachCustomHatPartOrModel(model, hatTemplate)
 	local head = model:FindFirstChild('Head');
-	if not head or not head:IsA('BasePart') then
-		return;
-	end;
+
+	if not head or not head:IsA('BasePart') then return end;
 
 	local clone = hatTemplate:Clone();
 	local attachPart = clone:IsA('BasePart') and clone or clone:FindFirstChildWhichIsA('BasePart', true);
+
 	if not attachPart then
 		clone:Destroy();
+
 		return;
 	end;
 
-	for _, desc in clone:GetDescendants() do
-		if desc:IsA('BasePart') then
-			desc.Anchored = false;
-			desc.CanCollide = false;
-			desc.Massless = true;
+	for _, descendant in clone:GetDescendants() do
+		if descendant:IsA('BasePart') then
+			descendant.Anchored = false;
+			descendant.CanCollide = false;
+			descendant.Massless = true;
 		end;
 	end;
 
-	if attachPart:IsA('BasePart') then
-		attachPart.Anchored = false;
-		attachPart.CanCollide = false;
-		attachPart.Massless = true;
-	end;
+	attachPart.Anchored = false;
+	attachPart.CanCollide = false;
+	attachPart.Massless = true;
 
-	local headHatAttach = head:FindFirstChild('HatAttachment');
-	local hatAttach = attachPart:FindFirstChild('HatAttachment');
+	local headHatAttachment = head:FindFirstChild('HatAttachment');
+	local hatAttachment = attachPart:FindFirstChild('HatAttachment');
+	local targetCFrame;
 
-	if headHatAttach and hatAttach and headHatAttach:IsA('Attachment') and hatAttach:IsA('Attachment') then
-		local targetCFrame = headHatAttach.WorldCFrame * hatAttach.CFrame:Inverse();
-		if clone:IsA('Model') then
-			clone:PivotTo(targetCFrame);
-		elseif clone:IsA('BasePart') then
-			clone.CFrame = targetCFrame;
-		end;
+	if headHatAttachment and hatAttachment and headHatAttachment:IsA('Attachment') and hatAttachment:IsA('Attachment') then
+		targetCFrame = headHatAttachment.WorldCFrame * hatAttachment.CFrame:Inverse();
 	else
-		local offsetCFrame = head.CFrame * CFrame.new(0, head.Size.Y * 0.5 + attachPart.Size.Y * 0.4, 0);
-		if clone:IsA('Model') then
-			clone:PivotTo(offsetCFrame);
-		elseif clone:IsA('BasePart') then
-			clone.CFrame = offsetCFrame;
-		end;
+		targetCFrame = head.CFrame * CFrame.new(0, head.Size.Y * 0.5 + attachPart.Size.Y * 0.4, 0);
+	end;
+
+	if clone:IsA('Model') then
+		clone:PivotTo(targetCFrame);
+	elseif clone:IsA('BasePart') then
+		clone.CFrame = targetCFrame;
 	end;
 
 	local weld = Instance.new('WeldConstraint');
@@ -289,9 +269,7 @@ local function attachCustomHatPartOrModel(model, hatTemplate)
 end;
 
 local function applyOutfit(model)
-	if not model or not accessoriesFolder then
-		return;
-	end;
+	if not model or not accessoriesFolder then return end;
 
 	local shirts = {};
 	local pantsList = {};
@@ -335,19 +313,21 @@ local function applyOutfit(model)
 		local pool = table.clone(hats);
 
 		for _ = 1, hatCount do
-			local idx = random:NextInteger(1, #pool);
-			local chosenHat = table.remove(pool, idx);
+			local index = random:NextInteger(1, #pool);
+			local chosenHat = table.remove(pool, index);
 
 			if chosenHat:IsA('Accessory') and humanoid then
-				local accClone = chosenHat:Clone();
-				for _, desc in accClone:GetDescendants() do
-					if desc:IsA('BasePart') then
-						desc.CanCollide = false;
-						desc.Massless = true;
+				local accessoryClone = chosenHat:Clone();
+
+				for _, descendant in accessoryClone:GetDescendants() do
+					if descendant:IsA('BasePart') then
+						descendant.CanCollide = false;
+						descendant.Massless = true;
 					end;
 				end;
+
 				pcall(function()
-					humanoid:AddAccessory(accClone);
+					humanoid:AddAccessory(accessoryClone);
 				end);
 			else
 				attachCustomHatPartOrModel(model, chosenHat);
@@ -357,13 +337,9 @@ local function applyOutfit(model)
 end;
 
 local function applyNpcCollisionGroup(model)
-	local groupName = configuration.npcCollisionGroup;
-
 	local function assignPart(part)
 		if part:IsA('BasePart') then
-			pcall(function()
-				part.CollisionGroup = groupName;
-			end);
+			part.CollisionGroup = configuration.npcCollisionGroup;
 		end;
 	end;
 
@@ -373,10 +349,7 @@ local function applyNpcCollisionGroup(model)
 
 	model.DescendantAdded:Connect(assignPart);
 	stabilizeNpcHumanoid(model);
-	refreshRaycastFilter();
 end;
-
-setupNpcCollisionGroup();
 
 local function waitForMapToSettle(mapModel)
 	local lastCount = -1;
@@ -478,7 +451,6 @@ local function getBehindCFrame(primary, structure)
 	return CFrame.lookAt(position, position - direction);
 end;
 
--- returns the spot in front of the door (outside) and the spot just inside, both at floor level
 local function getSidePositions(primary, structure)
 	local size = primary.Size;
 	local direction = getInwardDirection(primary, structure);
@@ -547,7 +519,6 @@ local function getHingeSide(door, primary, structure, doors)
 	return -1;
 end;
 
--- spots outside a door: right in front of it, and beside it on the knob side (opposite the hinge)
 local function getKnobSpots(primary, structure, hingeSide)
 	local widthAxis, width = getWidthAxis(primary);
 	local outward = -getInwardDirection(primary, structure);
@@ -589,7 +560,6 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	local angle = math.rad(configuration.doorOpenAngle);
 	local swingDirection = CFrame.Angles(0, angle, 0) * -hingeOffset;
 
-	-- progress +1 = fully open outward, -1 = fully open inward
 	if swingDirection:Dot(insidePosition - primary.Position) > 0 then
 		angle = -angle;
 	end;
@@ -648,7 +618,6 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	end;
 end;
 
--- shared door controller so several npcs can use the same destination door safely
 local function getDoorController(destination)
 	local controller = doorControllers[destination.door];
 
@@ -663,12 +632,15 @@ local function getDoorController(destination)
 		destination.hingeSide
 	);
 
-	controller = {users = 0};
+	controller = {
+		users = 0,
+		passing = false,
+		queue = {},
+	};
 
 	function controller.open(mode)
 		controller.users += 1;
 
-		-- already open for someone else
 		if controller.users > 1 then return end;
 
 		swing(1, mode);
@@ -690,6 +662,7 @@ end;
 local function spawnNpc(resident)
 	if resident.model and resident.model.Parent then
 		stabilizeNpcHumanoid(resident.model);
+
 		return resident.model;
 	end;
 
@@ -720,6 +693,7 @@ end;
 local function getParts(resident)
 	if not resident.model or not resident.model.Parent then
 		resident.model = nil;
+
 		return nil, nil;
 	end;
 
@@ -737,106 +711,203 @@ local function getParts(resident)
 	return humanoid, rootPart;
 end;
 
+local function flatten(vector)
+	return Vector3.new(vector.X, 0, vector.Z);
+end;
+
 local function flatDistance(a, b)
-	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude;
+	return flatten(a - b).Magnitude;
 end;
 
-local function isDirectionClear(origin, flatDir, distance)
-	if flatDir.Magnitude <= 0.001 then
+local function isWalkerAlive(humanoid, rootPart)
+	return humanoid.Parent ~= nil and rootPart.Parent ~= nil and humanoid.Health > 0;
+end;
+
+local function hasDirectLineOfSight(fromPosition, toPosition)
+	local delta = flatten(toPosition - fromPosition);
+
+	if delta.Magnitude <= 0.05 then
 		return true;
 	end;
 
-	local dir = Vector3.new(flatDir.X, 0, flatDir.Z).Unit;
-	local rayOrigin = origin + Vector3.new(0, 0.5, 0);
-	local checkDist = math.max(distance, configuration.wallCheckDistance);
-
-	local centerHit = workspace:Raycast(rayOrigin, dir * checkDist, sharedRaycastParams);
-	if centerHit and centerHit.Instance and centerHit.Instance.CanCollide then
-		return false;
-	end;
-
-	local leftDir = CFrame.Angles(0, configuration.wallWhiskerAngle, 0) * dir;
-	local leftHit = workspace:Raycast(rayOrigin, leftDir * (checkDist * 0.85), sharedRaycastParams);
-	if leftHit and leftHit.Instance and leftHit.Instance.CanCollide then
-		return false;
-	end;
-
-	local rightDir = CFrame.Angles(0, -configuration.wallWhiskerAngle, 0) * dir;
-	local rightHit = workspace:Raycast(rayOrigin, rightDir * (checkDist * 0.85), sharedRaycastParams);
-	if rightHit and rightHit.Instance and rightHit.Instance.CanCollide then
-		return false;
-	end;
-
-	return true;
+	return workspace:Raycast(fromPosition + Vector3.new(0, 0.75, 0), delta, sharedRaycastParams) == nil;
 end;
 
-local function hasDirectLineOfSight(fromPos, toPos)
-	local delta = Vector3.new(toPos.X - fromPos.X, 0, toPos.Z - fromPos.Z);
-	local dist = delta.Magnitude;
-	if dist <= 0.05 then
-		return true;
+local function getNeighbors(rootPart, target)
+	local neighbors = {};
+	local myIndex = math.huge;
+	local myPosition = rootPart.Position;
+	local nearGoal = flatDistance(myPosition, target) < configuration.personalSpace * 2;
+
+	for index, other in residents do
+		if other.model == rootPart.Parent then
+			myIndex = index;
+
+			continue;
+		end;
+
+		local otherRoot = other.model and other.model.Parent and other.model:FindFirstChild('HumanoidRootPart');
+
+		if not otherRoot then continue end;
+
+		local offset = otherRoot.Position - myPosition;
+
+		if math.abs(offset.Y) > configuration.neighborHeightRange then continue end;
+		if flatten(offset).Magnitude > configuration.neighborRange then continue end;
+
+		local velocity = flatten(otherRoot.AssemblyLinearVelocity);
+
+		if nearGoal and velocity.Magnitude < 1 and flatDistance(otherRoot.Position, target) < configuration.personalSpace then
+			continue;
+		end;
+
+		table.insert(neighbors, {
+			Index = index,
+			Offset = flatten(offset),
+			Velocity = velocity,
+		});
 	end;
 
-	local dir = delta.Unit;
-	local rayOrigin = fromPos + Vector3.new(0, 0.75, 0);
-	local hit = workspace:Raycast(rayOrigin, dir * dist, sharedRaycastParams);
-	if hit and hit.Instance and hit.Instance.CanCollide then
-		return false;
-	end;
-
-	return true;
+	return neighbors, myIndex;
 end;
 
-local function computeSteeredGoal(rootPart, target)
-	local myPos = rootPart.Position;
-	local toGoal = Vector3.new(target.X - myPos.X, 0, target.Z - myPos.Z);
-	local goalDist = toGoal.Magnitude;
+local function getConflict(direction, neighbors)
+	local penalty = 0;
+	local horizon = configuration.timeHorizon;
+	local space = configuration.personalSpace;
 
-	if goalDist <= configuration.arriveDistance then
-		return target;
+	for _, neighbor in neighbors do
+		local relativeVelocity = direction * configuration.walkSpeed - neighbor.Velocity;
+		local speedSquared = relativeVelocity:Dot(relativeVelocity);
+		local closestTime = 0;
+
+		if speedSquared > 0.001 then
+			closestTime = math.clamp(neighbor.Offset:Dot(relativeVelocity) / speedSquared, 0, horizon);
+		end;
+
+		local closestDistance = (neighbor.Offset - relativeVelocity * closestTime).Magnitude;
+
+		if closestDistance < space then
+			penalty += (space - closestDistance) / space * (2 - closestTime / horizon);
+		end;
 	end;
 
-	local goalDir = toGoal.Unit;
-	local rightVec = Vector3.new(-goalDir.Z, 0, goalDir.X);
-	local lateralOffset = 0;
+	return penalty;
+end;
 
-	for _, other in residents do
-		if other.model and other.model.Parent then
-			local otherRoot = other.model:FindFirstChild('HumanoidRootPart');
+local function isProbeClear(origin, direction, distance)
+	return workspace:Spherecast(origin, configuration.probeRadius, direction * distance, sharedRaycastParams) == nil;
+end;
 
-			if otherRoot and otherRoot ~= rootPart then
-				local delta = Vector3.new(myPos.X - otherRoot.Position.X, 0, myPos.Z - otherRoot.Position.Z);
-				local dist = delta.Magnitude;
+local function chooseSteering(rootPart, target, neighbors, previousAngle)
+	local origin = rootPart.Position;
+	local toGoal = flatten(target - origin);
+	local goalDirection = toGoal.Unit;
+	local probe = math.min(toGoal.Magnitude, configuration.probeDistance);
+	local bestAngle = 0;
+	local bestDirection = goalDirection;
+	local bestPenalty = getConflict(goalDirection, neighbors);
+	local bestCost = bestPenalty * configuration.conflictWeight;
 
-				if dist > 0.001 and dist < configuration.avoidanceRadius then
-					local away = delta.Unit;
-					local myVel = Vector3.new(rootPart.AssemblyLinearVelocity.X, 0, rootPart.AssemblyLinearVelocity.Z);
-					local otherVel = Vector3.new(otherRoot.AssemblyLinearVelocity.X, 0, otherRoot.AssemblyLinearVelocity.Z);
-					local relativeClosing = -away:Dot(otherVel - myVel);
+	if bestPenalty <= 0 then
+		return bestDirection, bestAngle, bestPenalty;
+	end;
 
-					local stepSign = (relativeClosing > 1.0 or goalDir:Dot(away) < 0.25)
-						and 1
-						or (rightVec:Dot(away) >= 0 and 1 or -1);
+	for _, angle in configuration.steerAngles do
+		if angle == 0 then continue end;
 
-					local proximity = (configuration.avoidanceRadius - dist) / configuration.avoidanceRadius;
-					lateralOffset += stepSign * (proximity * proximity * configuration.avoidanceStrength);
-				end;
+		local direction = CFrame.Angles(0, math.rad(angle), 0):VectorToWorldSpace(goalDirection);
+		local penalty = getConflict(direction, neighbors);
+		local cost = penalty * configuration.conflictWeight + math.abs(angle) / 90;
+
+		if previousAngle * angle < 0 then
+			cost += configuration.sideSwitchCost;
+		end;
+
+		if cost < bestCost and isProbeClear(origin, direction, probe) then
+			bestAngle = angle;
+			bestDirection = direction;
+			bestPenalty = penalty;
+			bestCost = cost;
+		end;
+	end;
+
+	return bestDirection, bestAngle, bestPenalty;
+end;
+
+local function shouldYield(goalDirection, neighbors, myIndex)
+	for _, neighbor in neighbors do
+		local distance = neighbor.Offset.Magnitude;
+
+		if neighbor.Index < myIndex and distance > 0.001 and distance < configuration.personalSpace * 2 and goalDirection:Dot(neighbor.Offset.Unit) > 0.3 then
+			return true;
+		end;
+	end;
+
+	return false;
+end;
+
+local function moveToPoint(humanoid, rootPart, target, arriveDistance)
+	local elapsed = 0;
+	local stuckTime = 0;
+	local yieldTime = 0;
+	local previousAngle = 0;
+	local lastPosition = rootPart.Position;
+
+	while isWalkerAlive(humanoid, rootPart) and elapsed < configuration.moveTimeout and stuckTime < configuration.stuckTimeout do
+		if flatDistance(rootPart.Position, target) <= arriveDistance then
+			humanoid:MoveTo(target);
+
+			return true;
+		end;
+
+		clampUpwardVelocity(rootPart);
+
+		local neighbors, myIndex = getNeighbors(rootPart, target);
+		local goalDirection = flatten(target - rootPart.Position).Unit;
+		local direction, angle, penalty = chooseSteering(rootPart, target, neighbors, previousAngle);
+		local yielding = penalty > configuration.yieldPenalty
+			and yieldTime < configuration.yieldTimeout
+			and shouldYield(goalDirection, neighbors, myIndex);
+
+		if penalty <= 0 then
+			yieldTime = 0;
+		end;
+
+		previousAngle = angle;
+
+		if yielding then
+			humanoid:MoveTo(rootPart.Position);
+		elseif angle == 0 then
+			humanoid:MoveTo(target);
+		else
+			local reach = math.min(flatDistance(rootPart.Position, target), configuration.probeDistance);
+			local point = rootPart.Position + direction * reach;
+
+			humanoid:MoveTo(Vector3.new(point.X, target.Y, point.Z));
+		end;
+
+		local deltaTime = runService.Heartbeat:Wait();
+
+		if yielding then
+			yieldTime += deltaTime;
+			stuckTime = 0;
+		else
+			elapsed += deltaTime;
+
+			if flatDistance(rootPart.Position, lastPosition) < configuration.stuckDistance then
+				stuckTime += deltaTime;
+			else
+				stuckTime = 0;
+				lastPosition = rootPart.Position;
 			end;
 		end;
 	end;
 
-	if math.abs(lateralOffset) <= 0.01 then
-		return target;
-	end;
-
-	local lookAhead = math.min(goalDist, configuration.avoidanceLookAhead);
-	local clampedLateral = math.clamp(lateralOffset, -lookAhead * 0.85, lookAhead * 0.85);
-	local steeredPoint = myPos + goalDir * lookAhead + rightVec * clampedLateral;
-
-	return Vector3.new(steeredPoint.X, target.Y, steeredPoint.Z);
+	return false;
 end;
 
-local function followPathDirect(humanoid, rootPart, target)
+local function followPath(humanoid, rootPart, target)
 	local path = pathfindingService:CreatePath({
 		AgentRadius = configuration.agentRadius,
 		AgentHeight = 5,
@@ -851,133 +922,91 @@ local function followPathDirect(humanoid, rootPart, target)
 		return false;
 	end;
 
-	for _, waypoint in path:GetWaypoints() do
-		if not humanoid.Parent or not rootPart.Parent or humanoid.Health <= 0 then
-			return true;
-		end;
-
-		clampUpwardVelocity(rootPart);
+	for index, waypoint in path:GetWaypoints() do
+		if index == 1 then continue end;
+		if not isWalkerAlive(humanoid, rootPart) then return false end;
 
 		if waypoint.Action == Enum.PathWaypointAction.Jump then
 			humanoid.Jump = true;
 		end;
 
-		humanoid:MoveTo(waypoint.Position);
-		humanoid.MoveToFinished:Wait();
+		if not moveToPoint(humanoid, rootPart, waypoint.Position, configuration.waypointDistance) then
+			return false;
+		end;
 	end;
 
 	return true;
 end;
 
--- steered walk with wall raycasts and pathfinding fallback
 local function walkDirect(humanoid, rootPart, target)
 	stabilizeNpcHumanoid(humanoid.Parent);
 
-	if not hasDirectLineOfSight(rootPart.Position, target) then
-		followPathDirect(humanoid, rootPart, target);
-	end;
+	local needsPath = not hasDirectLineOfSight(rootPart.Position, target);
 
-	local attempts = 0;
-	local stuckTime = 0;
-	local lastPos = rootPart.Position;
-	local cachedClearMap = {};
+	for _ = 1, configuration.maxMoveAttempts do
+		if not isWalkerAlive(humanoid, rootPart) then break end;
+		if flatDistance(rootPart.Position, target) <= configuration.arriveDistance then break end;
 
-	while attempts < configuration.maxMoveAttempts and flatDistance(rootPart.Position, target) > configuration.arriveDistance do
-		local reached = false;
-		local elapsed = 0;
-		local raycastTimer = configuration.steerRaycastInterval;
-
-		table.clear(cachedClearMap);
-		clampUpwardVelocity(rootPart);
-		humanoid:MoveTo(computeSteeredGoal(rootPart, target));
-
-		local finishedConn;
-		finishedConn = humanoid.MoveToFinished:Connect(function()
-			reached = true;
-		end);
-
-		local stepConn;
-		stepConn = runService.Heartbeat:Connect(function(dt)
-			elapsed += dt;
-			raycastTimer += dt;
-
-			if not humanoid.Parent or not rootPart.Parent or humanoid.Health <= 0 then
-				reached = true;
-				return;
-			end;
-
-			clampUpwardVelocity(rootPart);
-
-			if flatDistance(rootPart.Position, target) <= configuration.arriveDistance then
-				reached = true;
-				return;
-			end;
-
-			local forceRaycast = false;
-			if raycastTimer >= configuration.steerRaycastInterval then
-				raycastTimer = 0;
-				table.clear(cachedClearMap);
-				forceRaycast = true;
-			end;
-
-			local moved = flatDistance(rootPart.Position, lastPos);
-			if moved < 0.08 then
-				stuckTime += dt;
-			else
-				stuckTime = 0;
-				lastPos = rootPart.Position;
-			end;
-
-			humanoid:MoveTo(computeSteeredGoal(rootPart, target, cachedClearMap, forceRaycast));
-		end);
-
-		while not reached and elapsed < configuration.moveTimeout and stuckTime < 1.0 do
-			task.wait();
+		if needsPath and followPath(humanoid, rootPart, target) then
+			needsPath = false;
+		else
+			needsPath = not moveToPoint(humanoid, rootPart, target, configuration.arriveDistance);
 		end;
-
-		stepConn:Disconnect();
-		finishedConn:Disconnect();
-
-		if stuckTime >= 1.0 then
-			stuckTime = 0;
-			lastPos = rootPart.Position;
-			followPathDirect(humanoid, rootPart, target);
-		end;
-
-		attempts += 1;
 	end;
 end;
 
-local function isPointNavigableInside(structure, originPos, candidatePos, expectedFloorY)
-	local okBox, boxCFrame, boxSize = pcall(function()
+local function isSpotTaken(resident, spot)
+	for _, other in residents do
+		if other == resident or not other.model or not other.model.Parent then continue end;
+
+		local otherRoot = other.model:FindFirstChild('HumanoidRootPart');
+
+		if otherRoot and flatDistance(otherRoot.Position, spot) < configuration.personalSpace then
+			return true;
+		end;
+
+		if other.roamTarget and flatDistance(other.roamTarget, spot) < configuration.personalSpace then
+			return true;
+		end;
+	end;
+
+	return false;
+end;
+
+local function isPointNavigableInside(structure, originPosition, candidatePosition, expectedFloorY)
+	local boxSuccess, boxCFrame, boxSize = pcall(function()
 		return structure:GetBoundingBox();
 	end);
-	if okBox and boxCFrame and boxSize then
-		local localPt = boxCFrame:PointToObjectSpace(candidatePos);
-		if math.abs(localPt.X) > math.max(boxSize.X / 2 - 1, 0.5) or math.abs(localPt.Z) > math.max(boxSize.Z / 2 - 1, 0.5) then
-			return false, candidatePos;
+
+	if boxSuccess and boxCFrame and boxSize then
+		local localPoint = boxCFrame:PointToObjectSpace(candidatePosition);
+
+		if math.abs(localPoint.X) > math.max(boxSize.X / 2 - 1, 0.5) or math.abs(localPoint.Z) > math.max(boxSize.Z / 2 - 1, 0.5) then
+			return false, candidatePosition;
 		end;
 	end;
 
 	local downHit = workspace:Raycast(
-		Vector3.new(candidatePos.X, expectedFloorY + 3, candidatePos.Z),
+		Vector3.new(candidatePosition.X, expectedFloorY + 3, candidatePosition.Z),
 		Vector3.new(0, -8, 0),
 		sharedRaycastParams
 	);
-	if not downHit or not downHit.Instance or not downHit.Instance.CanCollide then
-		return false, candidatePos;
+
+	if not downHit then
+		return false, candidatePosition;
 	end;
 
 	local resolvedFloorY = downHit.Position.Y;
+
 	if math.abs(resolvedFloorY - expectedFloorY) > configuration.maxRoamFloorDelta then
-		return false, candidatePos;
+		return false, candidatePosition;
 	end;
 
-	local groundedPt = Vector3.new(candidatePos.X, resolvedFloorY, candidatePos.Z);
+	local groundedPoint = Vector3.new(candidatePosition.X, resolvedFloorY, candidatePosition.Z);
+	local upHit = workspace:Raycast(groundedPoint + Vector3.new(0, 0.5, 0), Vector3.new(0, 5.5, 0), sharedRaycastParams);
 
-	local upHit = workspace:Raycast(groundedPt + Vector3.new(0, 0.5, 0), Vector3.new(0, 5.5, 0), sharedRaycastParams);
-	if upHit and upHit.Instance and upHit.Instance.CanCollide then
-		return false, groundedPt;
+	if upHit then
+		return false, groundedPoint;
 	end;
 
 	local path = pathfindingService:CreatePath({
@@ -985,58 +1014,62 @@ local function isPointNavigableInside(structure, originPos, candidatePos, expect
 		AgentHeight = 5,
 		AgentCanJump = true,
 	});
-	local okPath = pcall(function()
-		path:ComputeAsync(originPos, groundedPt);
+
+	local pathSuccess = pcall(function()
+		path:ComputeAsync(originPosition, groundedPoint);
 	end);
-	if not okPath or path.Status ~= Enum.PathStatus.Success then
-		return false, groundedPt;
+
+	if not pathSuccess or path.Status ~= Enum.PathStatus.Success then
+		return false, groundedPoint;
 	end;
 
-	return true, groundedPt;
+	return true, groundedPoint;
 end;
 
-local function pickStructureRoamPoint(structure, originPos, floorY, anchorPos)
+local function pickStructureRoamPoint(resident, structure, originPosition, floorY, anchorPosition)
 	if not structure or not structure.Parent then
 		return nil;
 	end;
 
-	local ok, boxCFrame, boxSize = pcall(function()
+	local success, boxCFrame, boxSize = pcall(function()
 		return structure:GetBoundingBox();
 	end);
 
-	if ok and boxCFrame and boxSize then
+	if success and boxCFrame and boxSize then
 		local halfX = math.max(boxSize.X / 2 - configuration.roamPadding, 1);
 		local halfZ = math.max(boxSize.Z / 2 - configuration.roamPadding, 1);
 
 		for _ = 1, configuration.roamCandidateAttempts do
-			local rx = random:NextNumber(-halfX, halfX);
-			local rz = random:NextNumber(-halfZ, halfZ);
-			local worldPt = boxCFrame * Vector3.new(rx, 0, rz);
-			local candidate = Vector3.new(worldPt.X, floorY, worldPt.Z);
+			local worldPoint = boxCFrame * Vector3.new(random:NextNumber(-halfX, halfX), 0, random:NextNumber(-halfZ, halfZ));
+			local candidate = Vector3.new(worldPoint.X, floorY, worldPoint.Z);
 
-			local valid, resolvedPt = isPointNavigableInside(structure, originPos, candidate, floorY);
+			if isSpotTaken(resident, candidate) then continue end;
+
+			local valid, resolvedPoint = isPointNavigableInside(structure, originPosition, candidate, floorY);
+
 			if valid then
-				return resolvedPt;
+				return resolvedPoint;
 			end;
 		end;
 	end;
 
-	if anchorPos then
-		local radii = {4, 8, 12, 16};
-
-		for _, radius in ipairs(radii) do
+	if anchorPosition then
+		for _, radius in {4, 8, 12, 16} do
 			for _ = 1, 6 do
 				local theta = random:NextNumber(0, math.pi * 2);
-				local dist = random:NextNumber(2, radius);
+				local distance = random:NextNumber(2, radius);
 				local candidate = Vector3.new(
-					anchorPos.X + math.cos(theta) * dist,
+					anchorPosition.X + math.cos(theta) * distance,
 					floorY,
-					anchorPos.Z + math.sin(theta) * dist
+					anchorPosition.Z + math.sin(theta) * distance
 				);
 
-				local valid, resolvedPt = isPointNavigableInside(structure, originPos, candidate, floorY);
+				if isSpotTaken(resident, candidate) then continue end;
+
+				local valid, resolvedPoint = isPointNavigableInside(structure, originPosition, candidate, floorY);
+
 				if valid then
-					return resolvedPt;
+					return resolvedPoint;
 				end;
 			end;
 		end;
@@ -1045,29 +1078,26 @@ local function pickStructureRoamPoint(structure, originPos, floorY, anchorPos)
 	return nil;
 end;
 
-local function roamInStructureFor(resident, structure, floorY, durationSeconds, anchorPos, conditionFn)
+local function roamInStructureFor(resident, structure, floorY, durationSeconds, anchorPosition)
 	local deadline = os.clock() + durationSeconds;
 
 	while os.clock() < deadline do
-		if conditionFn and not conditionFn() then
-			break;
-		end;
-
 		local humanoid, rootPart = getParts(resident);
-		if not humanoid or not rootPart then
-			break;
-		end;
 
-		local roamTarget = pickStructureRoamPoint(structure, rootPart.Position, floorY, anchorPos);
+		if not humanoid or not rootPart then break end;
+
+		local roamTarget = pickStructureRoamPoint(resident, structure, rootPart.Position, floorY, anchorPosition);
+
 		if roamTarget then
+			resident.roamTarget = roamTarget;
 			walkDirect(humanoid, rootPart, roamTarget);
+			resident.roamTarget = nil;
 		else
 			task.wait(0.25);
 		end;
 	end;
 end;
 
--- door is already open: walk straight through the doorway, pause, and close the door in place
 local function leaveBuilding(resident, humanoid, rootPart, spots, closeDoor)
 	walkDirect(humanoid, rootPart, spots.doorway);
 
@@ -1077,7 +1107,6 @@ local function leaveBuilding(resident, humanoid, rootPart, spots, closeDoor)
 
 	closeDoor();
 end;
-
 
 local function getStopTarget(rootPart, direction)
 	local stopPart = workspace:FindFirstChild(configuration.stopPartName);
@@ -1105,17 +1134,14 @@ local function walkForward(resident)
 	end;
 
 	local direction = resident.spawnPart.CFrame.LookVector;
-	local target = getStopTarget(rootPart, direction);
 
-	walkDirect(humanoid, rootPart, target);
+	walkDirect(humanoid, rootPart, getStopTarget(rootPart, direction));
 
 	resident.stopPosition = rootPart.Position;
 	resident.axisDirection = direction;
 
 	return true;
 end;
-
--- BRAIN
 
 local function getOptions(resident)
 	local options = {};
@@ -1129,7 +1155,6 @@ local function getOptions(resident)
 	return options;
 end;
 
--- the point on the stop axis that is level with the target
 local function getAxisPoint(resident, target, y)
 	local direction = resident.axisDirection;
 	local along = Vector3.new(-direction.Z, 0, direction.X);
@@ -1139,16 +1164,45 @@ local function getAxisPoint(resident, target, y)
 	return Vector3.new(point.X, y, point.Z);
 end;
 
--- stop position -> along the axis -> straight to the front of the door
 local function walkToDoorFront(resident, humanoid, rootPart, frontPosition)
 	walkDirect(humanoid, rootPart, getAxisPoint(resident, frontPosition, rootPart.Position.Y));
 	walkDirect(humanoid, rootPart, frontPosition);
 end;
 
--- front of the door -> back to the axis -> back to the stop position
 local function walkBackToStop(resident, humanoid, rootPart, frontPosition)
 	walkDirect(humanoid, rootPart, getAxisPoint(resident, frontPosition, rootPart.Position.Y));
 	walkDirect(humanoid, rootPart, resident.stopPosition);
+end;
+
+local function waitForPassage(controller)
+	while controller.passing do
+		task.wait(configuration.queueCheckInterval);
+	end;
+
+	controller.passing = true;
+end;
+
+local function queueForEntry(humanoid, rootPart, destination, controller)
+	if not controller.passing then
+		controller.passing = true;
+
+		return;
+	end;
+
+	local slot = 1;
+
+	while controller.queue[slot] do
+		slot += 1;
+	end;
+
+	controller.queue[slot] = true;
+
+	local outward = flatten(destination.frontPosition - destination.insidePosition).Unit;
+
+	walkDirect(humanoid, rootPart, destination.frontPosition + outward * slot * configuration.queueSpacing);
+	waitForPassage(controller);
+
+	controller.queue[slot] = nil;
 end;
 
 local function visitDestination(resident, destination)
@@ -1160,8 +1214,9 @@ local function visitDestination(resident, destination)
 
 	local controller = getDoorController(destination);
 
-	-- going in: walk to front, open the door, then walk straight inside
-	walkToDoorFront(resident, humanoid, rootPart, destination.frontPosition);
+	walkDirect(humanoid, rootPart, getAxisPoint(resident, destination.frontPosition, rootPart.Position.Y));
+	queueForEntry(humanoid, rootPart, destination, controller);
+	walkDirect(humanoid, rootPart, destination.frontPosition);
 
 	controller.open(configuration.doorEnterSwing);
 	walkDirect(humanoid, rootPart, destination.insidePosition);
@@ -1170,20 +1225,23 @@ local function visitDestination(resident, destination)
 
 	task.wait(configuration.doorCloseDelay);
 	controller.close();
+	controller.passing = false;
 
-	-- roam around inside the destination until it's time to leave
 	local stayDuration = random:NextNumber(configuration.visitDuration.Min, configuration.visitDuration.Max);
-	local destFloorY = destination.primary.Position.Y - destination.primary.Size.Y / 2;
-	roamInStructureFor(resident, destination.structure, destFloorY, stayDuration, destination.insidePosition);
+	local destinationFloorY = destination.primary.Position.Y - destination.primary.Size.Y / 2;
+
+	roamInStructureFor(resident, destination.structure, destinationFloorY, stayDuration, destination.insidePosition);
 
 	humanoid, rootPart = getParts(resident);
+
 	if not humanoid or not rootPart then return end;
 
+	waitForPassage(controller);
 	walkDirect(humanoid, rootPart, destination.insidePosition);
 
-	-- coming out: open outward, walk straight out through doorway, close, then traverse
 	controller.open('out');
 	leaveBuilding(resident, humanoid, rootPart, destination.spots, controller.close);
+	controller.passing = false;
 
 	walkBackToStop(resident, humanoid, rootPart, destination.spots.doorway);
 end;
@@ -1209,7 +1267,6 @@ end;
 local function runOuting(resident)
 	local goToDestination = true;
 
-	-- forgetting
 	if resident.forgetAttempts < configuration.maxForgetAttempts and random:NextNumber() < configuration.forgetChance then
 		resident.forgetAttempts += 1;
 
@@ -1221,11 +1278,9 @@ local function runOuting(resident)
 			return;
 		end;
 
-		-- last attempt: no more forgetting, just pick stay home or destination
 		goToDestination = random:NextNumber() < configuration.autoDestinationChance;
 	end;
 
-	-- destinations
 	while goToDestination do
 		local options = getOptions(resident);
 
@@ -1250,10 +1305,12 @@ local function runRoutine(resident)
 		spawnNpc(resident);
 
 		local waitTime = random:NextNumber(configuration.leaveDelay.Min, configuration.leaveDelay.Max);
+
 		roamInStructureFor(resident, resident.structure, houseFloorY, waitTime, resident.spawnPart.Position);
 
 		while TyphoonSimulation.IsRunning() do
 			if not resident.primary:IsDescendantOf(workspace) then return end;
+
 			spawnNpc(resident);
 			roamInStructureFor(resident, resident.structure, houseFloorY, configuration.stormCheckInterval, resident.spawnPart.Position);
 		end;
@@ -1264,18 +1321,14 @@ local function runRoutine(resident)
 
 		local humanoid, rootPart = getParts(resident);
 
-		if not humanoid then
-			return;
-		end;
+		if not humanoid then return end;
 
 		walkDirect(humanoid, rootPart, resident.spawnPart.Position);
 
 		humanoid, rootPart = getParts(resident);
-		if not humanoid or not rootPart then
-			return;
-		end;
 
-		-- open outward, walk straight out through doorway, close, then traverse forward
+		if not humanoid or not rootPart then return end;
+
 		resident.swingDoor(1, 'out');
 		leaveBuilding(resident, humanoid, rootPart, resident.spots, function()
 			resident.swingDoor(0);
@@ -1286,7 +1339,6 @@ local function runRoutine(resident)
 		runOuting(resident);
 	end;
 
-	-- once all destinations have been visited, keep roaming inside the house without despawning
 	while resident.primary:IsDescendantOf(workspace) do
 		spawnNpc(resident);
 		roamInStructureFor(resident, resident.structure, houseFloorY, 5, resident.spawnPart.Position);
@@ -1327,7 +1379,6 @@ local function clearResidents()
 	table.clear(residents);
 	table.clear(destinations);
 	table.clear(doorControllers);
-	table.clear(mapDoors);
 	refreshRaycastFilter();
 end;
 
@@ -1362,8 +1413,6 @@ end;
 local function setupResidents(mapModel)
 	local doors = getDoors(mapModel);
 
-	mapDoors = doors;
-
 	setupDestinations(doors);
 
 	for _, door in doors do
@@ -1387,6 +1436,7 @@ local function setupResidents(mapModel)
 					spots = getKnobSpots(primary, structure, hingeSide),
 					stopPosition = frontPosition,
 					axisDirection = spawnPart.CFrame.LookVector,
+					roamTarget = nil,
 					visited = {},
 					forgetAttempts = 0,
 					outside = false,
