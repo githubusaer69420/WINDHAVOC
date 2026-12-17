@@ -2,6 +2,7 @@ local players = game:GetService('Players');
 local replicatedStorage = game:GetService('ReplicatedStorage');
 local pathfindingService = game:GetService('PathfindingService');
 local collectionService = game:GetService('CollectionService');
+local tweenService = game:GetService('TweenService');
 
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
@@ -16,6 +17,12 @@ local configuration = {
 	spawnPartSize = Vector3.new(2, 2, 1),
 	spawnPartGap = 2,
 	spawnPartTransparency = 0.5,
+	doorOpenDelay = 3,
+	doorOpenDuration = 0.6,
+	doorOpenAngle = 90,
+	doorHingeSide = 1,
+	doubleDoorPatterns = {'grocery', 'store', 'school'},
+	doubleDoorRange = 1.5,
 	walkSpeed = 8,
 	leaveDelay = NumberRange.new(2, 10),
 	visitDuration = NumberRange.new(5, 12),
@@ -331,19 +338,120 @@ local function clearResidents()
 	end;
 end;
 
+local function getWidthAxis(primary)
+	local size = primary.Size;
+
+	if size.X >= size.Z then
+		return primary.CFrame.RightVector, size.X;
+	end;
+
+	return primary.CFrame.LookVector, size.Z;
+end;
+
+local function getPartnerDoor(door, primary, structure, doors)
+	local _, width = getWidthAxis(primary);
+	local closest = nil;
+	local closestDistance = width * configuration.doubleDoorRange;
+
+	for _, other in doors do
+		if other ~= door and other:IsDescendantOf(structure) then
+			local otherPrimary = getDoorPrimary(other);
+
+			if otherPrimary then
+				local distance = (otherPrimary.Position - primary.Position).Magnitude;
+
+				if distance <= closestDistance then
+					closest = otherPrimary;
+					closestDistance = distance;
+				end;
+			end;
+		end;
+	end;
+
+	return closest;
+end;
+
+local function getHingeSide(door, primary, structure, doors)
+	if not matchesPatterns(structure.Name, configuration.doubleDoorPatterns) then
+		return configuration.doorHingeSide;
+	end;
+
+	local partner = getPartnerDoor(door, primary, structure, doors);
+
+	if not partner then
+		return configuration.doorHingeSide;
+	end;
+
+	local widthAxis = getWidthAxis(primary);
+
+	if widthAxis:Dot(primary.Position - partner.Position) >= 0 then
+		return 1;
+	end;
+
+	return -1;
+end;
+
+local function openDoor(door, primary, spawnPart, hingeSide)
+	if not spawnPart.Parent or not primary:IsDescendantOf(workspace) then return end;
+
+	local widthAxis, width = getWidthAxis(primary);
+	local hingeOffset = widthAxis * (width / 2) * hingeSide;
+	local hinge = primary.Position + hingeOffset;
+	local angle = math.rad(configuration.doorOpenAngle);
+	local swingDirection = CFrame.Angles(0, angle, 0) * -hingeOffset;
+
+	if swingDirection:Dot(spawnPart.Position - primary.Position) > 0 then
+		angle = -angle;
+	end;
+
+	local startPivot = door:GetPivot();
+
+	local progress = Instance.new('NumberValue');
+
+	progress.Changed:Connect(function(value)
+		local rotation = CFrame.new(hinge) * CFrame.Angles(0, angle * value, 0) * CFrame.new(-hinge);
+
+		if primary:IsDescendantOf(workspace) then
+			door:PivotTo(rotation * startPivot);
+		end;
+	end);
+
+	local tween = tweenService:Create(
+		progress,
+		TweenInfo.new(configuration.doorOpenDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Value = 1,
+		}
+	);
+
+	tween.Completed:Once(function()
+		progress:Destroy();
+	end);
+
+	tween:Play();
+end;
+
 local function spawnResidents(mapModel)
-	for _, door in getDoors(mapModel) do
+	local doors = getDoors(mapModel);
+
+	for _, door in doors do
 		local primary = getDoorPrimary(door);
 		local structure = getDoorStructure(door);
 
 		if primary and structure then
-			for _ = 1, configuration.residentsPerDoor do
+			local hingeSide = getHingeSide(door, primary, structure, doors);
+
+			for index = 1, configuration.residentsPerDoor do
 				local spawnPart = createSpawnPart(primary, structure);
 				local resident = createResident(structure, door, spawnPart);
 
 				table.insert(residents, resident);
 
 				startRoutine(resident);
+
+				if index == 1 then
+					task.delay(configuration.doorOpenDelay, openDoor, door, primary, spawnPart, hingeSide);
+				end;
 			end;
 		else
 			warn('Resident Handler: no primary part found for door ' .. door:GetFullName());
