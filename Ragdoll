@@ -37,7 +37,7 @@ end
 function replaceJoints(char)
 	for _, motor: Motor6D in pairs(char:GetDescendants()) do
 		if motor:IsA("Motor6D") then
-			if not attachmentCFrames[motor.Name] then return end
+			if not attachmentCFrames[motor.Name] then continue end
 			if char:GetAttribute('Gojo') == true then
 				if motor.Name == "Left Hip" or motor.Name == 'Right Hip' then
 					continue
@@ -129,7 +129,7 @@ function ragdoll.Ragdoll(char, bool, t, ignore)
 		replaceJoints(char)
 		
 		spawn(function()
-			while char:GetAttribute("Ragdoll") > 0 do
+			while char.Parent and char:GetAttribute("Ragdoll") > 0 do
 				for _, track in pairs(char.Humanoid.Animator:GetPlayingAnimationTracks()) do
 					track:Stop()
 				end
