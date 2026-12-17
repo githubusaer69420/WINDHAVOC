@@ -1,48 +1,39 @@
-local players = game:GetService('Players');
 local replicatedStorage = game:GetService('ReplicatedStorage');
-local pathfindingService = game:GetService('PathfindingService');
 local collectionService = game:GetService('CollectionService');
 local tweenService = game:GetService('TweenService');
 
-local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
 
+local template = replicatedStorage:WaitForChild('Resident');
+
 local configuration = {
-	templateName = 'Resident',
-	residentsPerDoor = 1,
 	doorTag = 'NPCDoors',
 	primaryName = 'Primary',
 	spawnPartName = 'NPCSpawn',
 	spawnFolderName = 'NPCSpawns',
+	residentFolderName = 'Residents',
 	spawnPartSize = Vector3.new(2, 2, 1),
 	spawnPartGap = 2,
 	spawnPartTransparency = 0.5,
-	doorOpenDelay = 3,
 	doorOpenDuration = 0.6,
 	doorOpenAngle = 90,
 	doorHingeSide = 1,
-	doubleDoorPatterns = {'grocery', 'store', 'school'},
+	doorCloseDelay = 0.5,
 	doubleDoorRange = 1.5,
 	walkSpeed = 8,
-	leaveDelay = NumberRange.new(2, 10),
-	visitDuration = NumberRange.new(5, 12),
-	homeDuration = NumberRange.new(5, 15),
-	updateInterval = 0.5,
+	walkDistance = 10,
+	leaveDelay = NumberRange.new(5, 30),
+	stormCheckInterval = 0.5,
 	settleInterval = 0.1,
 	settleChecks = 3,
 	settleMaxAttempts = 100,
-	destinationPatterns = {'school', 'grocery', 'store', 'shop'},
+	housePatterns = {'house'},
 };
 
 local random = Random.new();
 
 local residents = {};
 local activeMap = nil;
-local stormActive = false;
-
-local function randomFromRange(range)
-	return random:NextNumber(range.Min, range.Max);
-end;
 
 local function waitForMapToSettle(mapModel)
 	local lastCount = -1;
@@ -77,42 +68,12 @@ local function matchesPatterns(structureName, patterns)
 	return false;
 end;
 
-local function getStructures(mapModel, patterns)
-	local structures = {};
-
-	for _, structure in mapModel:GetChildren() do
-		if structure:IsA('Model') and matchesPatterns(structure.Name, patterns) then
-			table.insert(structures, structure);
-		end;
-	end;
-
-	return structures;
-end;
-
-local function isStructureStanding(structure)
-	local structureTable = DestructionService.GetStructureTable(structure.Name);
-
-	return structure.Parent ~= nil;
-end;
-
-local function getDoorPosition(structure)
-	return structure:GetPivot().Position;
-end;
-
-local function getOutsidePosition(structure)
-	return getDoorPosition(structure);
-end;
-
-local function getInsidePosition(structure)
-	return structure:GetPivot().Position;
-end;
-
-local function getSpawnFolder()
-	local folder = workspace:FindFirstChild(configuration.spawnFolderName);
+local function getFolder(folderName)
+	local folder = workspace:FindFirstChild(folderName);
 
 	if not folder then
 		folder = Instance.new('Folder');
-		folder.Name = configuration.spawnFolderName;
+		folder.Name = folderName;
 		folder.Parent = workspace;
 	end;
 
@@ -170,6 +131,7 @@ end;
 
 local function createSpawnPart(primary, structure)
 	local spawnPart = Instance.new('Part');
+
 	spawnPart.Name = configuration.spawnPartName;
 	spawnPart.Size = configuration.spawnPartSize;
 	spawnPart.CFrame = getBehindCFrame(primary, structure);
@@ -178,164 +140,9 @@ local function createSpawnPart(primary, structure)
 	spawnPart.CanCollide = false;
 	spawnPart.CanTouch = false;
 	spawnPart.CanQuery = false;
-	spawnPart.Parent = getSpawnFolder();
+	spawnPart.Parent = getFolder(configuration.spawnFolderName);
 
 	return spawnPart;
-end;
-
-local function pickDestination(home)
-	local destinations = getStructures(activeMap, configuration.destinationPatterns);
-
-	if #destinations == 0 then
-		return nil;
-	end;
-
-	return destinations[random:NextInteger(1, #destinations)];
-end;
-
-local function computePath(startPosition, goalPosition)
-	local path = pathfindingService:CreatePath();
-
-	return {goalPosition};
-end;
-
-local function createResident(home, door, spawnPart)
-	local resident = {
-		model = nil,
-		humanoid = nil,
-		home = home,
-		door = door,
-		spawnPart = spawnPart,
-		destination = nil,
-		location = home,
-		isInside = true,
-		thread = nil,
-	};
-
-	return resident;
-end;
-
-local function setResidentVisible(resident, visible)
-end;
-
-local function isResidentAlive(resident)
-	return resident.humanoid ~= nil and resident.humanoid.Health > 0;
-end;
-
-local function canContinue(resident)
-	return not stormActive and isResidentAlive(resident) and isStructureStanding(resident.home);
-end;
-
-local function walkTo(resident, goalPosition)
-	if not resident.model then return false end;
-
-	local waypoints = computePath(resident.model:GetPivot().Position, goalPosition);
-
-	for _, waypoint in waypoints do
-	end;
-
-	return true;
-end;
-
-local function exitStructure(resident, structure)
-	setResidentVisible(resident, true);
-
-	walkTo(resident, getOutsidePosition(structure));
-
-	resident.isInside = false;
-end;
-
-local function enterStructure(resident, structure)
-	walkTo(resident, getInsidePosition(structure));
-
-	setResidentVisible(resident, false);
-
-	resident.location = structure;
-	resident.isInside = true;
-end;
-
-local function visitDestination(resident)
-	resident.destination = pickDestination(resident.home);
-
-	if not resident.destination then return false end;
-
-	exitStructure(resident, resident.home);
-
-	if not walkTo(resident, getOutsidePosition(resident.destination)) then return false end;
-
-	enterStructure(resident, resident.destination);
-
-	task.wait(randomFromRange(configuration.visitDuration));
-
-	exitStructure(resident, resident.destination);
-
-	return true;
-end;
-
-local function returnHome(resident)
-	if not walkTo(resident, getOutsidePosition(resident.home)) then return false end;
-
-	enterStructure(resident, resident.home);
-
-	resident.destination = nil;
-
-	return true;
-end;
-
-local function runRoutine(resident)
-	while canContinue(resident) do
-		task.wait(randomFromRange(configuration.leaveDelay));
-
-		if visitDestination(resident) then
-			returnHome(resident);
-		end;
-
-		task.wait(randomFromRange(configuration.homeDuration));
-	end;
-end;
-
-local function stopRoutine(resident)
-	if resident.thread and coroutine.status(resident.thread) ~= 'dead' then
-		task.cancel(resident.thread);
-	end;
-
-	resident.thread = nil;
-end;
-
-local function startRoutine(resident)
-	stopRoutine(resident);
-
-	resident.thread = task.spawn(runRoutine, resident);
-end;
-
-local function shelterResident(resident)
-	stopRoutine(resident);
-
-	resident.thread = task.spawn(returnHome, resident);
-end;
-
-local function removeResident(resident)
-	stopRoutine(resident);
-
-	if resident.model then
-		resident.model:Destroy();
-	end;
-
-	if resident.spawnPart then
-		resident.spawnPart:Destroy();
-	end;
-
-	local index = table.find(residents, resident);
-
-	if index then
-		table.remove(residents, index);
-	end;
-end;
-
-local function clearResidents()
-	for index = #residents, 1, -1 do
-		removeResident(residents[index]);
-	end;
 end;
 
 local function getWidthAxis(primary)
@@ -348,8 +155,8 @@ local function getWidthAxis(primary)
 	return primary.CFrame.LookVector, size.Z;
 end;
 
-local function getPartnerDoor(door, primary, structure, doors)
-	local _, width = getWidthAxis(primary);
+local function getHingeSide(door, primary, structure, doors)
+	local widthAxis, width = getWidthAxis(primary);
 	local closest = nil;
 	local closestDistance = width * configuration.doubleDoorRange;
 
@@ -368,32 +175,18 @@ local function getPartnerDoor(door, primary, structure, doors)
 		end;
 	end;
 
-	return closest;
-end;
-
-local function getHingeSide(door, primary, structure, doors)
-	if not matchesPatterns(structure.Name, configuration.doubleDoorPatterns) then
+	if not closest then
 		return configuration.doorHingeSide;
 	end;
 
-	local partner = getPartnerDoor(door, primary, structure, doors);
-
-	if not partner then
-		return configuration.doorHingeSide;
-	end;
-
-	local widthAxis = getWidthAxis(primary);
-
-	if widthAxis:Dot(primary.Position - partner.Position) >= 0 then
+	if widthAxis:Dot(primary.Position - closest.Position) >= 0 then
 		return 1;
 	end;
 
 	return -1;
 end;
 
-local function openDoor(door, primary, spawnPart, hingeSide)
-	if not spawnPart.Parent or not primary:IsDescendantOf(workspace) then return end;
-
+local function createDoorSwing(door, primary, spawnPart, hingeSide)
 	local widthAxis, width = getWidthAxis(primary);
 	local hingeOffset = widthAxis * (width / 2) * hingeSide;
 	local hinge = primary.Position + hingeOffset;
@@ -405,7 +198,6 @@ local function openDoor(door, primary, spawnPart, hingeSide)
 	end;
 
 	local startPivot = door:GetPivot();
-
 	local progress = Instance.new('NumberValue');
 
 	progress.Changed:Connect(function(value)
@@ -416,22 +208,88 @@ local function openDoor(door, primary, spawnPart, hingeSide)
 		end;
 	end);
 
-	local tween = tweenService:Create(
-		progress,
-		TweenInfo.new(configuration.doorOpenDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{
-			Value = 1,
-		}
-	);
+	return function(goal)
+		local tween = tweenService:Create(
+			progress,
+			TweenInfo.new(configuration.doorOpenDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				Value = goal,
+			}
+		);
 
-	tween.Completed:Once(function()
-		progress:Destroy();
-	end);
-
-	tween:Play();
+		tween:Play();
+		tween.Completed:Wait();
+	end;
 end;
 
-local function spawnResidents(mapModel)
+local function spawnNpc(resident)
+	local model = template:Clone();
+	local boxCFrame, boxSize = model:GetBoundingBox();
+	local lift = model:GetPivot().Position.Y - (boxCFrame.Position.Y - boxSize.Y / 2);
+	local floorY = resident.primary.Position.Y - resident.primary.Size.Y / 2;
+	local spawnPosition = resident.spawnPart.Position;
+	local position = Vector3.new(spawnPosition.X, floorY + lift, spawnPosition.Z);
+
+	model:PivotTo(CFrame.lookAt(position, position + resident.spawnPart.CFrame.LookVector));
+	model.Parent = getFolder(configuration.residentFolderName);
+
+	resident.model = model;
+
+	return model;
+end;
+
+local function walkForward(resident)
+	local humanoid = resident.model:FindFirstChildOfClass('Humanoid');
+	local rootPart = resident.model:FindFirstChild('HumanoidRootPart');
+
+	if not humanoid or not rootPart then
+		warn('Resident Handler: the Resident template needs a Humanoid and a HumanoidRootPart');
+
+		return;
+	end;
+
+	humanoid.WalkSpeed = configuration.walkSpeed;
+	humanoid:MoveTo(rootPart.Position + resident.spawnPart.CFrame.LookVector * configuration.walkDistance);
+	humanoid.MoveToFinished:Wait();
+end;
+
+local function runRoutine(resident)
+	task.wait(random:NextNumber(configuration.leaveDelay.Min, configuration.leaveDelay.Max));
+
+	while TyphoonSimulation.IsRunning() do
+		task.wait(configuration.stormCheckInterval);
+	end;
+
+	if not resident.primary:IsDescendantOf(workspace) then return end;
+
+	spawnNpc(resident);
+
+	resident.swingDoor(1);
+
+	walkForward(resident);
+
+	task.wait(configuration.doorCloseDelay);
+
+	resident.swingDoor(0);
+end;
+
+local function clearResidents()
+	for _, resident in residents do
+		if coroutine.status(resident.thread) ~= 'dead' then
+			task.cancel(resident.thread);
+		end;
+
+		if resident.model then
+			resident.model:Destroy();
+		end;
+
+		resident.spawnPart:Destroy();
+	end;
+
+	table.clear(residents);
+end;
+
+local function setupResidents(mapModel)
 	local doors = getDoors(mapModel);
 
 	for _, door in doors do
@@ -439,19 +297,21 @@ local function spawnResidents(mapModel)
 		local structure = getDoorStructure(door);
 
 		if primary and structure then
-			local hingeSide = getHingeSide(door, primary, structure, doors);
-
-			for index = 1, configuration.residentsPerDoor do
+			if matchesPatterns(structure.Name, configuration.housePatterns) then
 				local spawnPart = createSpawnPart(primary, structure);
-				local resident = createResident(structure, door, spawnPart);
+				local hingeSide = getHingeSide(door, primary, structure, doors);
+
+				local resident = {
+					model = nil,
+					primary = primary,
+					spawnPart = spawnPart,
+					swingDoor = createDoorSwing(door, primary, spawnPart, hingeSide),
+					thread = nil,
+				};
 
 				table.insert(residents, resident);
 
-				startRoutine(resident);
-
-				if index == 1 then
-					task.delay(configuration.doorOpenDelay, openDoor, door, primary, spawnPart, hingeSide);
-				end;
+				resident.thread = task.spawn(runRoutine, resident);
 			end;
 		else
 			warn('Resident Handler: no primary part found for door ' .. door:GetFullName());
@@ -470,7 +330,7 @@ local function onMapAdded(mapModel)
 
 	activeMap = mapModel;
 
-	spawnResidents(mapModel);
+	setupResidents(mapModel);
 end;
 
 local function onMapRemoved(mapModel)
@@ -479,44 +339,6 @@ local function onMapRemoved(mapModel)
 	clearResidents();
 
 	activeMap = nil;
-end;
-
-local function onStormStarted()
-	for _, resident in residents do
-		shelterResident(resident);
-	end;
-end;
-
-local function onStormEnded()
-	for _, resident in residents do
-		startRoutine(resident);
-	end;
-end;
-
-local function checkResidents()
-	for index = #residents, 1, -1 do
-		local resident = residents[index];
-
-		if resident.model and not isResidentAlive(resident) then
-			removeResident(resident);
-		end;
-	end;
-end;
-
-local function update()
-	local isRunning = TyphoonSimulation.IsRunning();
-
-	if isRunning ~= stormActive then
-		stormActive = isRunning;
-
-		if stormActive then
-			onStormStarted();
-		else
-			onStormEnded();
-		end;
-	end;
-
-	checkResidents();
 end;
 
 if not game:IsLoaded() then
@@ -532,10 +354,4 @@ local initialMap = currentMap:FindFirstChildOfClass('Model');
 
 if initialMap then
 	task.spawn(onMapAdded, initialMap);
-end;
-
-while true do
-	update();
-
-	task.wait(configuration.updateInterval);
 end;
