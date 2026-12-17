@@ -23,7 +23,7 @@ local configuration = {
 	doorHingeSide = 1,
 	doorCloseDelay = 0.5,
 	doubleDoorRange = 1.5,
-	walkSpeed = 8,
+	walkSpeed = 16,
 	walkDistance = 10, -- fallback if NPCSTOP doesn't exist
 	leaveDelay = NumberRange.new(5, 30),
 	stormCheckInterval = 0.5,
@@ -31,10 +31,13 @@ local configuration = {
 	settleChecks = 3,
 	settleMaxAttempts = 100,
 	housePatterns = {'house'},
+	doorEnterSwing = 'in', -- which way doors swing when walking IN: 'in' or 'out'
+	doorwayDistance = 1.5, -- how far outside the door the npc steps before heading to the knob side
+	knobSideOffset = 2, -- how far past the door frame the npc stands on the knob side
 
 	-- brain
 	destinationPatterns = {'school', 'grocery'}, -- structure names containing these are destinations
-	frontDistance = 4, -- how far in front of a door the npc stands before opening it
+	frontDistance = 6, -- how far in front of a door the npc stands before opening it
 	visitDuration = NumberRange.new(5, 15), -- time spent inside a destination
 	forgetChance = 0.3, -- chance to forget something at the stop position
 	maxForgetAttempts = 2, -- the last attempt auto-chooses instead of forgetting
@@ -221,6 +224,21 @@ local function getHingeSide(door, primary, structure, doors)
 	return -1;
 end;
 
+-- spots outside a door: right in front of it, and beside it on the knob side (opposite the hinge)
+local function getKnobSpots(primary, structure, hingeSide)
+	local widthAxis, width = getWidthAxis(primary);
+	local outward = -getInwardDirection(primary, structure);
+	local thickness = math.min(primary.Size.X, primary.Size.Z);
+	local floorY = primary.Position.Y - primary.Size.Y / 2;
+	local doorway = primary.Position + outward * (thickness / 2 + configuration.doorwayDistance);
+	local knob = doorway + widthAxis * -hingeSide * (width / 2 + configuration.knobSideOffset);
+
+	return {
+		doorway = Vector3.new(doorway.X, floorY, doorway.Z),
+		knob = Vector3.new(knob.X, floorY, knob.Z),
+	};
+end;
+
 local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	local widthAxis, width = getWidthAxis(primary);
 	local hingeOffset = widthAxis * (width / 2) * hingeSide;
@@ -228,12 +246,29 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	local angle = math.rad(configuration.doorOpenAngle);
 	local swingDirection = CFrame.Angles(0, angle, 0) * -hingeOffset;
 
+	-- progress +1 = fully open outward, -1 = fully open inward
 	if swingDirection:Dot(insidePosition - primary.Position) > 0 then
 		angle = -angle;
 	end;
 
 	local startPivot = door:GetPivot();
 	local progress = Instance.new('NumberValue');
+
+	local collisions = {};
+
+	local function track(instance)
+		if instance:IsA('BasePart') then
+			collisions[instance] = instance.CanCollide;
+		end;
+	end;
+
+	track(door);
+
+	for _, descendant in door:GetDescendants() do
+		track(descendant);
+	end;
+
+	local latestGoal = 0;
 
 	progress.Changed:Connect(function(value)
 		local rotation = CFrame.new(hinge) * CFrame.Angles(0, angle * value, 0) * CFrame.new(-hinge);
@@ -243,17 +278,35 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 		end;
 	end);
 
-	return function(goal)
+	return function(goal, mode)
+		latestGoal = goal;
+
+		local target = 0;
+
+		if goal > 0 then
+			target = mode == 'in' and -1 or 1;
+
+			for part in collisions do
+				part.CanCollide = false;
+			end;
+		end;
+
 		local tween = tweenService:Create(
 			progress,
 			TweenInfo.new(configuration.doorOpenDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 			{
-				Value = goal,
+				Value = target,
 			}
 		);
 
 		tween:Play();
 		tween.Completed:Wait();
+
+		if goal == 0 and latestGoal == 0 then
+			for part, original in collisions do
+				part.CanCollide = original;
+			end;
+		end;
 	end;
 end;
 
@@ -269,15 +322,18 @@ local function getDoorController(destination)
 		destination.door,
 		destination.primary,
 		destination.insidePosition,
-		getHingeSide(destination.door, destination.primary, destination.structure, mapDoors)
+		destination.hingeSide
 	);
 
 	controller = {users = 0};
 
-	function controller.open()
+	function controller.open(mode)
 		controller.users += 1;
 
-		swing(1);
+		-- already open for someone else
+		if controller.users > 1 then return end;
+
+		swing(1, mode);
 	end;
 
 	function controller.close()
@@ -347,6 +403,16 @@ local function walkDirect(humanoid, rootPart, target)
 	end;
 end;
 
+-- door is already open: step outside, go to the knob side, close the door from there
+local function leaveBuilding(humanoid, rootPart, spots, closeDoor)
+	walkDirect(humanoid, rootPart, spots.doorway);
+	walkDirect(humanoid, rootPart, spots.knob);
+
+	task.wait(configuration.doorCloseDelay);
+
+	closeDoor();
+end;
+
 -- pathfinding walk, falls back to a straight line if no path is found
 local function followPath(resident, target)
 	local humanoid, rootPart = getParts(resident);
@@ -412,6 +478,7 @@ local function walkForward(resident)
 	walkDirect(humanoid, rootPart, target);
 
 	resident.stopPosition = rootPart.Position;
+	resident.axisDirection = direction;
 
 	return true;
 end;
@@ -430,8 +497,29 @@ local function getOptions(resident)
 	return options;
 end;
 
+-- the point on the stop axis that is level with the target
+local function getAxisPoint(resident, target, y)
+	local direction = resident.axisDirection;
+	local along = Vector3.new(-direction.Z, 0, direction.X);
+	local distance = (target - resident.stopPosition):Dot(along);
+	local point = resident.stopPosition + along * distance;
+
+	return Vector3.new(point.X, y, point.Z);
+end;
+
+-- stop position -> along the axis -> straight to the front of the door
+local function walkToDoorFront(resident, humanoid, rootPart, frontPosition)
+	walkDirect(humanoid, rootPart, getAxisPoint(resident, frontPosition, rootPart.Position.Y));
+	walkDirect(humanoid, rootPart, frontPosition);
+end;
+
+-- front of the door -> back to the axis -> back to the stop position
+local function walkBackToStop(resident, humanoid, rootPart, frontPosition)
+	walkDirect(humanoid, rootPart, getAxisPoint(resident, frontPosition, rootPart.Position.Y));
+	walkDirect(humanoid, rootPart, resident.stopPosition);
+end;
+
 local function visitDestination(resident, destination)
-	-- remembered for this resident's whole lifetime, even after despawning
 	resident.visited[destination.structure] = true;
 
 	local humanoid, rootPart = getParts(resident);
@@ -440,30 +528,30 @@ local function visitDestination(resident, destination)
 
 	local controller = getDoorController(destination);
 
-	followPath(resident, destination.frontPosition);
+	-- going in: open the door first, then walk inside
+	walkToDoorFront(resident, humanoid, rootPart, destination.frontPosition);
 
-	controller.open();
+	controller.open(configuration.doorEnterSwing);
 	walkDirect(humanoid, rootPart, destination.insidePosition);
 	task.wait(configuration.doorCloseDelay);
 	controller.close();
 
 	task.wait(random:NextNumber(configuration.visitDuration.Min, configuration.visitDuration.Max));
 
-	controller.open();
-	walkDirect(humanoid, rootPart, destination.frontPosition);
-	task.wait(configuration.doorCloseDelay);
-	controller.close();
+	-- coming out: door swings outward, close it from the knob side
+	controller.open('out');
+	leaveBuilding(humanoid, rootPart, destination.spots, controller.close);
 
-	followPath(resident, resident.stopPosition);
+	walkBackToStop(resident, humanoid, rootPart, destination.spots.knob);
 end;
 
 local function goHome(resident)
 	local humanoid, rootPart = getParts(resident);
 
 	if humanoid then
-		followPath(resident, resident.frontPosition);
+		walkToDoorFront(resident, humanoid, rootPart, resident.frontPosition);
 
-		resident.swingDoor(1);
+		resident.swingDoor(1, configuration.doorEnterSwing);
 		walkDirect(humanoid, rootPart, resident.spawnPart.Position);
 		task.wait(configuration.doorCloseDelay);
 		resident.swingDoor(0);
@@ -509,7 +597,6 @@ local function runOuting(resident)
 end;
 
 local function runRoutine(resident)
-	-- no options left means the npc just stays home
 	while #getOptions(resident) > 0 do
 		task.wait(random:NextNumber(configuration.leaveDelay.Min, configuration.leaveDelay.Max));
 
@@ -521,20 +608,22 @@ local function runRoutine(resident)
 
 		spawnNpc(resident);
 
-		resident.swingDoor(1);
+		local humanoid, rootPart = getParts(resident);
 
-		local walked = walkForward(resident);
-
-		task.wait(configuration.doorCloseDelay);
-
-		resident.swingDoor(0);
-
-		if not walked then
+		if not humanoid then
 			resident.model:Destroy();
 			resident.model = nil;
 
 			return;
 		end;
+
+		-- door opens outward first, then the npc leaves and closes it from the knob side
+		resident.swingDoor(1, 'out');
+		leaveBuilding(humanoid, rootPart, resident.spots, function()
+			resident.swingDoor(0);
+		end);
+
+		walkForward(resident);
 
 		runOuting(resident);
 	end;
@@ -571,6 +660,7 @@ local function setupDestinations(doors)
 				seen[structure] = true;
 
 				local frontPosition, insidePosition = getSidePositions(primary, structure);
+				local hingeSide = getHingeSide(door, primary, structure, doors);
 
 				table.insert(destinations, {
 					structure = structure,
@@ -578,6 +668,8 @@ local function setupDestinations(doors)
 					primary = primary,
 					frontPosition = frontPosition,
 					insidePosition = insidePosition,
+					hingeSide = hingeSide,
+					spots = getKnobSpots(primary, structure, hingeSide),
 				});
 			end;
 		end;
@@ -608,7 +700,9 @@ local function setupResidents(mapModel)
 					swingDoor = createDoorSwing(door, primary, spawnPart.Position, hingeSide),
 					thread = nil,
 					frontPosition = frontPosition,
+					spots = getKnobSpots(primary, structure, hingeSide),
 					stopPosition = frontPosition,
+					axisDirection = spawnPart.CFrame.LookVector,
 					visited = {},
 					forgetAttempts = 0,
 				};
