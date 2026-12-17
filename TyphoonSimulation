@@ -991,6 +991,14 @@ function TyphoonSimulation.IsRunning()
 	return running;
 end;
 
+function TyphoonSimulation.GetWindVelocity(position)
+	if not running then
+		return Vector3.zero;
+	end;
+
+	return getDebrisVelocity(position);
+end;
+
 function TyphoonSimulation.GetWindspeed()
 	local mph = reportedWind * configuration.mphPerWind;
 	local kph = mph * configuration.kphPerMph;
