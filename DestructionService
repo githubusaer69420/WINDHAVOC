@@ -1,6 +1,7 @@
 local DestructionService = {};
 
 local runService = game:GetService('RunService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
 
 local DebrisService = require(game:GetService('ReplicatedStorage'):WaitForChild('DebrisService'));
 local SoundService = require(game:GetService('ReplicatedStorage'):WaitForChild('SoundService'));
@@ -43,6 +44,7 @@ local configuration = {
 		poleFallStaggerMin = 0.2,
 		poleFallStaggerMax = 1.5,
 		soundCategory = 'Wires',
+		attachmentName = 'Attachment',
 		snapDistance = 50,
 		snapTimeout = 8,
 		snapCheckInterval = 0.05,
@@ -57,12 +59,19 @@ local configuration = {
 		updateInterval = 0.033,
 	},
 	soundGroupName = 'Destruction',
+	launchCategories = {
+		Doors = true,
+	},
 	allowDebugPrints = false,
 	collapse = {
 		wallRatio = 0.3,
 		wallRatioVariance = 0.1,
 		staggerMin = 0.15,
 		staggerMax = 1.2,
+	},
+	shelter = {
+		roofLostRatio = 0.3, -- house counts as breached once 30% of its roof is gone
+		wallsLostRatio = 0.3, -- ...or 30% of its walls
 	},
 	support = {
 		touchTolerance = 0.3,
@@ -78,6 +87,16 @@ local configuration = {
 		burstLimit = 4,
 		frameTimeBudget = 0.003,
 		maxPendingForDamage = 45,
+	},
+	decimation = {
+		includeFoundation = true,
+		frameTimeBudget = 0.01,
+		minSpeed = 120,
+		maxSpeed = 280,
+		minLift = 60,
+		maxLift = 180,
+		depthSpread = 20,
+		lingerTime = 9,
 	},
 };
 
@@ -96,6 +115,7 @@ local wireWindProvider = nil;
 local initializedModels = setmetatable({}, {__mode = 'k'});
 local convertedContainers = setmetatable({}, {__mode = 'k'});
 local wireSupports = setmetatable({}, {__mode = 'k'});
+local wireSegmentGroups = setmetatable({}, {__mode = 'k'});
 local supportOwners = setmetatable({}, {__mode = 'k'});
 local emptyScales = {};
 local destroyQueue = {};
@@ -270,10 +290,34 @@ runService.Heartbeat:Connect(function(deltaTime)
 	updateWires(step);
 end);
 
+local function placeWireAttachment(group, segment, localPoint)
+	if not segment or not segment.Parent then return nil end;
+	if group.ElectricAttachment and group.ElectricAttachment.Parent then return nil end;
+
+	local attachmentName = configuration.wires.attachmentName;
+	local template = replicatedStorage:FindFirstChild(attachmentName);
+	local tip;
+
+	if template and template:IsA('Attachment') then
+		tip = template:Clone();
+	else
+		tip = Instance.new('Attachment');
+	end;
+
+	tip.Name = attachmentName;
+	tip.CFrame = CFrame.new(localPoint) * tip.CFrame.Rotation;
+	tip.Parent = segment;
+
+	group.ElectricAttachment = tip;
+
+	return tip;
+end;
+
 local function linkWire(group)
 	if group.Linked then return end;
 
 	group.Linked = true;
+	group.Joints = {};
 
 	local segments = group.Segments;
 
@@ -303,6 +347,15 @@ local function linkWire(group)
 		noCollide.Part0 = current;
 		noCollide.Part1 = following;
 		noCollide.Parent = current;
+
+		group.Joints[index] = {
+			Socket = socket,
+			LeftAttachment = attachmentA,
+			RightAttachment = attachmentB,
+			Left = current,
+			Right = following,
+			Split = false,
+		};
 	end;
 
 	for _, segment in segments do
@@ -415,6 +468,31 @@ local function finishWire(group)
 	debugPrint('wire fully snapped and is flying away');
 end;
 
+local function splitWire(group, jointIndex)
+	if group.Finished then return false end;
+
+	activateWire(group, nil);
+
+	local joint = group.Joints and group.Joints[jointIndex];
+
+	if not joint or joint.Split then return false end;
+
+	joint.Split = true;
+
+	local splitPosition = joint.LeftAttachment.WorldPosition;
+
+	joint.Socket:Destroy();
+
+	placeWireAttachment(group, joint.Left, joint.LeftAttachment.CFrame.Position);
+	placeWireAttachment(group, joint.Right, joint.RightAttachment.CFrame.Position);
+
+	SoundService.PlaySoundAtPosition(configuration.wires.soundCategory, splitPosition, configuration.soundGroupName);
+
+	debugPrint('wire split at joint', jointIndex);
+
+	return true;
+end;
+
 local function releaseEnd(group, lostPart)
 	local endState = group.Ends[lostPart];
 
@@ -425,6 +503,8 @@ local function releaseEnd(group, lostPart)
 	clearTether(endState);
 
 	endState.State = 'Released';
+
+	placeWireAttachment(group, endState.Segment, endState.LocalPoint);
 
 	group.Remaining -= 1;
 
@@ -534,7 +614,13 @@ destroyRecordPart = function(record)
 
 	SoundService.PlaySoundAtPosition(record.DerivesFrom, origin, configuration.soundGroupName);
 
-	local debrisPart = DebrisService.DestroyPart(part);
+	local debrisPart;
+
+	if configuration.launchCategories[record.DerivesFrom] then
+		debrisPart = DebrisService.LaunchPart(part);
+	else
+		debrisPart = DebrisService.DestroyPart(part);
+	end;
 
 	if groups then
 		for _, group in groups do
@@ -701,6 +787,7 @@ local function buildWire(rope, container)
 		Amount = 0,
 		Rattling = false,
 		Center = (startPoint + endPoint) / 2,
+		ElectricAttachment = nil,
 	};
 
 	local previous = startPoint;
@@ -724,6 +811,8 @@ local function buildWire(rope, container)
 		part.Parent = folder;
 
 		table.insert(group.Segments, part);
+
+		wireSegmentGroups[part] = group;
 		table.insert(group.Points, point);
 
 		previous = point;
@@ -928,6 +1017,22 @@ task.spawn(function()
 	end;
 end);
 
+function DestructionService.SplitWire(segment)
+	local group = wireSegmentGroups[segment];
+
+	if not group then return false end;
+
+	for index, candidate in group.Segments do
+		if candidate == segment then
+			if index >= #group.Segments then return false end;
+
+			return splitWire(group, index);
+		end;
+	end;
+
+	return false;
+end;
+
 function DestructionService.SetWireWindProvider(provider)
 	wireWindProvider = provider;
 end;
@@ -942,7 +1047,8 @@ function DestructionService.Reset()
 	table.clear(wireGroups);
 	table.clear(destroyQueue);
 	table.clear(queuedRecords);
-
+	table.clear(structureState);
+	
 	queueHead = 1;
 	queueTail = 0;
 	destroyCredit = 0;
@@ -1150,6 +1256,112 @@ function DestructionService.TakeDamage(structureModel, partName, damageNumber)
 	debugPrint(partName, 'took damage, health is now', record.Health);
 
 	return 'Intact';
+end;
+
+local function countLost(records)
+	local total = 0;
+	local lost = 0;
+
+	for _, record in records do
+		total += 1;
+
+		if record.AlreadyDestroyed then
+			lost += 1;
+		end;
+	end;
+
+	return lost, total;
+end;
+
+-- returns roofLostRatio, wallsLostRatio (0 - 1)
+function DestructionService.GetBreachRatios(structureName)
+	local structureTable = healthTable[structureName];
+
+	if not structureTable then return 0, 0 end;
+
+	local roofLost, roofTotal = countLost(structureTable.Roof);
+	local wallsLost, wallsTotal = countLost(structureTable.Walls);
+
+	return roofTotal > 0 and roofLost / roofTotal or 0, wallsTotal > 0 and wallsLost / wallsTotal or 0;
+end;
+
+function DestructionService.IsStructureBreached(structureName)
+	local state = structureState[structureName];
+
+	if not state or not healthTable[structureName] then return false end;
+	if state.Collapsed then return true end;
+
+	local roofRatio, wallsRatio = DestructionService.GetBreachRatios(structureName);
+
+	return roofRatio >= configuration.shelter.roofLostRatio or wallsRatio >= configuration.shelter.wallsLostRatio;
+end;
+
+function DestructionService.Decimate(options)
+	options = options or {};
+
+	local settings = configuration.decimation;
+	local center = options.Center or Vector3.zero;
+	local includeFoundation = options.IncludeFoundation;
+
+	if includeFoundation == nil then
+		includeFoundation = settings.includeFoundation;
+	end;
+
+	local records = {};
+
+	for _, structureTable in healthTable do
+		for category, categoryRecords in structureTable do
+			if category ~= 'Foundation' or includeFoundation then
+				for _, record in categoryRecords do
+					if not record.AlreadyDestroyed then
+						table.insert(records, record);
+					end;
+				end;
+			end;
+		end;
+	end;
+
+	for _, record in records do
+		record.Health = 0;
+		record.Status = 'Destroyed';
+		record.AlreadyDestroyed = true;
+
+		registerLoss(record);
+	end;
+
+	for index = #records, 2, -1 do
+		local swap = math.random(1, index);
+
+		records[index], records[swap] = records[swap], records[index];
+	end;
+
+	DebrisService.SetVelocityOverride(function(position)
+		local side = position.X >= center.X and 1 or -1;
+		local speed = settings.minSpeed + math.random() * (settings.maxSpeed - settings.minSpeed);
+		local lift = settings.minLift + math.random() * (settings.maxLift - settings.minLift);
+		local depth = (math.random() * 2 - 1) * settings.depthSpread;
+
+		return Vector3.new(side * speed, lift, depth);
+	end);
+
+	local index = 1;
+	local total = #records;
+
+	while index <= total do
+		local startClock = os.clock();
+
+		while index <= total and os.clock() - startClock < settings.frameTimeBudget do
+			pcall(destroyRecordPart, records[index]);
+
+			index += 1;
+		end;
+
+		runService.Heartbeat:Wait();
+	end;
+
+	task.wait(settings.lingerTime);
+
+	DebrisService.SetVelocityOverride(nil);
 end;
 
 return DestructionService;
