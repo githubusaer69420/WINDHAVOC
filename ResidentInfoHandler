@@ -1,11 +1,37 @@
 local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
 local userInputService = game:GetService('UserInputService');
+local tweenService = game:GetService('TweenService');
+local runService = game:GetService('RunService');
+
+local player = players.LocalPlayer;
+
+local cameraPart = workspace:WaitForChild('CameraPart');
+local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
 
 local configuration = {
 	residentFolderName = 'Residents',
 	rayDistance = 1000,
-	printText = 'PLACEHOLDER DISPLAY HERE!',
+	exitKey = Enum.KeyCode.F,
+	zoomFieldOfView = 25,
+	zoomInDuration = 0.8,
+	zoomInEasingStyle = Enum.EasingStyle.Quint,
+	zoomInEasingDirection = Enum.EasingDirection.Out,
+	zoomOutDuration = 0.8,
+	zoomOutEasingStyle = Enum.EasingStyle.Quad,
+	zoomOutEasingDirection = Enum.EasingDirection.InOut,
+	followResponse = 8,
+	focusHeightOffset = 1.5,
+	bindName = 'WindhavocResidentFocus',
+	reportAttributeName = 'ReportActive',
 };
+
+local focused = false;
+local transitioning = false;
+local targetModel = nil;
+local originalCFrame = nil;
+local originalFieldOfView = nil;
+local activeTweens = {};
 
 local function getResidentModel(instance, residentFolder)
 	local current = instance;
@@ -41,8 +67,135 @@ local function getResidentAt(screenPosition)
 	return getResidentModel(result.Instance, residentFolder);
 end;
 
+local function getFocusCFrame(position)
+	local origin = Vector3.new(position.X, originalCFrame.Position.Y, originalCFrame.Position.Z);
+
+	return CFrame.lookAt(origin, position + Vector3.new(0, configuration.focusHeightOffset, 0));
+end;
+
+local function cancelTweens()
+	for _, tween in activeTweens do
+		tween:Cancel();
+	end;
+
+	activeTweens = {};
+end;
+
+local function playTweens(duration, easingStyle, easingDirection, cameraGoal, fieldOfViewGoal)
+	cancelTweens();
+
+	local camera = workspace.CurrentCamera;
+	local info = TweenInfo.new(duration, easingStyle, easingDirection);
+
+	local cameraPartTween = tweenService:Create(cameraPart, info, {
+		CFrame = cameraGoal,
+	});
+
+	local fieldOfViewTween = tweenService:Create(camera, info, {
+		FieldOfView = fieldOfViewGoal,
+	});
+
+	activeTweens = {cameraPartTween, fieldOfViewTween};
+
+	cameraPartTween:Play();
+	fieldOfViewTween:Play();
+
+	return cameraPartTween;
+end;
+
+local function stopFollowing()
+	pcall(function()
+		runService:UnbindFromRenderStep(configuration.bindName);
+	end);
+end;
+
+local function exitFocus()
+	if not focused or transitioning then return end;
+
+	transitioning = true;
+
+	stopFollowing();
+
+	local zoomOut = playTweens(
+		configuration.zoomOutDuration,
+		configuration.zoomOutEasingStyle,
+		configuration.zoomOutEasingDirection,
+		originalCFrame,
+		originalFieldOfView
+	);
+
+	zoomOut.Completed:Once(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		focused = false;
+		transitioning = false;
+		targetModel = nil;
+
+		cameraControlEvent:Fire(true);
+	end);
+end;
+
+local function startFollowing()
+	runService:BindToRenderStep(configuration.bindName, Enum.RenderPriority.Camera.Value, function(deltaTime)
+		local root = targetModel and targetModel.Parent and targetModel:FindFirstChild('HumanoidRootPart');
+
+		if not root then
+			stopFollowing();
+
+			task.defer(exitFocus);
+
+			return;
+		end;
+
+		local alpha = 1 - math.exp(-configuration.followResponse * deltaTime);
+
+		cameraPart.CFrame = cameraPart.CFrame:Lerp(getFocusCFrame(root.Position), alpha);
+	end);
+end;
+
+local function enterFocus(model)
+	if focused or transitioning then return end;
+
+	local root = model:FindFirstChild('HumanoidRootPart');
+	local camera = workspace.CurrentCamera;
+
+	if not root or not camera then return end;
+
+	focused = true;
+	transitioning = true;
+	targetModel = model;
+	originalCFrame = cameraPart.CFrame;
+	originalFieldOfView = camera.FieldOfView;
+
+	cameraControlEvent:Fire(false);
+
+	local zoomIn = playTweens(
+		configuration.zoomInDuration,
+		configuration.zoomInEasingStyle,
+		configuration.zoomInEasingDirection,
+		getFocusCFrame(root.Position),
+		configuration.zoomFieldOfView
+	);
+
+	zoomIn.Completed:Once(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		transitioning = false;
+
+		startFollowing();
+	end);
+end;
+
 userInputService.InputBegan:Connect(function(input, processed)
+	if input.KeyCode == configuration.exitKey then
+		exitFocus();
+
+		return;
+	end;
+
 	if processed then return end;
+	if focused or transitioning then return end;
+	if player:GetAttribute(configuration.reportAttributeName) == true then return end;
 
 	local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1;
 	local isTouch = input.UserInputType == Enum.UserInputType.Touch;
@@ -52,6 +205,6 @@ userInputService.InputBegan:Connect(function(input, processed)
 	local resident = getResidentAt(Vector2.new(input.Position.X, input.Position.Y));
 
 	if resident then
-		print(configuration.printText);
+		enterFocus(resident);
 	end;
 end);
