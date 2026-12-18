@@ -1,0 +1,323 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local tweenService = game:GetService('TweenService');
+local soundService = game:GetService('SoundService');
+local contentProvider = game:GetService('ContentProvider');
+
+local player = players.LocalPlayer;
+local random = Random.new();
+
+local playGui = script.Parent;
+local reportScreen = playGui:WaitForChild('PlayFrame'):WaitForChild('ReportScreen');
+local rebuildButton = reportScreen:WaitForChild('RebuildMap');
+
+-- the Music folder lives inside the SoundService module, next to Sounds
+local musicFolder = replicatedStorage:WaitForChild('SoundService'):WaitForChild('Music');
+
+local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
+local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
+
+local configuration = {
+	soundGroupName = 'Music',
+	beforeFolder = 'Before',
+	duringFolder = 'During',
+	afterFolder = 'After',
+	loopBefore = true,
+	loopDuring = true,
+	loopAfter = true,
+	beforeFadeInDuration = 3,
+	slowDownDuration = 2.5,
+	slowDownEasingStyle = Enum.EasingStyle.Quad,
+	slowDownEasingDirection = Enum.EasingDirection.In,
+	duringFadeInDuration = 0, -- 0 = starts suddenly
+	duringFadeOutDuration = 4,
+	afterFadeInDuration = 2,
+	afterResumeFadeInDuration = 1.5, -- replay after returning from the main menu
+	stopFadeDuration = 0.4, -- set to 0 for a hard stop
+	typhoonAttributeName = 'TyphoonActive',
+	reportAttributeName = 'ReportActive',
+};
+
+-- Idle, Before, During, After, AfterStopped (main menu), Rebuilding
+local state = 'Idle';
+local current = nil;
+local run = 0;
+local lastPicked = {};
+local musicGroup = nil;
+
+local function getMusicGroup()
+	if musicGroup and musicGroup.Parent then
+		return musicGroup;
+	end;
+
+	for _, descendant in soundService:GetDescendants() do
+		if descendant:IsA('SoundGroup') and descendant.Name == configuration.soundGroupName then
+			musicGroup = descendant;
+
+			return musicGroup;
+		end;
+	end;
+
+	warn('Music Handler: SoundGroup ' .. configuration.soundGroupName .. ' not found');
+
+	return nil;
+end;
+
+local function getTemplates(folderName)
+	local folder = musicFolder:FindFirstChild(folderName);
+	local list = {};
+
+	if folder then
+		for _, child in folder:GetChildren() do
+			if child:IsA('Sound') then
+				table.insert(list, child);
+			end;
+		end;
+	end;
+
+	return list;
+end;
+
+local function pickTemplate(folderName)
+	local list = getTemplates(folderName);
+
+	if #list == 0 then
+		warn('Music Handler: no sounds found in ' .. folderName);
+
+		return nil;
+	end;
+
+	local pool = list;
+
+	if #list > 1 then
+		pool = {};
+
+		for _, template in list do
+			if template ~= lastPicked[folderName] then
+				table.insert(pool, template);
+			end;
+		end;
+	end;
+
+	local chosen = pool[random:NextInteger(1, #pool)];
+
+	lastPicked[folderName] = chosen;
+
+	return chosen;
+end;
+
+local function preload(list)
+	if #list == 0 then return end;
+
+	pcall(function()
+		contentProvider:PreloadAsync(list);
+	end);
+end;
+
+local function tweenSound(entry, duration, easingStyle, easingDirection, goal)
+	if entry.Tween then
+		entry.Tween:Cancel();
+	end;
+
+	entry.Tween = tweenService:Create(
+		entry.Sound,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		goal
+	);
+
+	entry.Tween:Play();
+
+	return entry.Tween;
+end;
+
+local function startSound(template, looped, fadeInDuration)
+	local sound = template:Clone();
+	local targetVolume = template.Volume;
+	local group = getMusicGroup();
+
+	sound.Looped = looped;
+
+	if group then
+		sound.SoundGroup = group;
+	end;
+
+	sound.Volume = fadeInDuration > 0 and 0 or targetVolume;
+	sound.Parent = soundService;
+	sound:Play();
+
+	local entry = {
+		Sound = sound,
+		Tween = nil,
+	};
+
+	if fadeInDuration > 0 then
+		tweenSound(entry, fadeInDuration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, {
+			Volume = targetVolume,
+		});
+	end;
+
+	return entry;
+end;
+
+-- yields until the fade is done, so call it inside task.spawn when needed
+local function fadeOutAndDestroy(entry, duration)
+	if duration > 0 and entry.Sound.Parent then
+		local fade = tweenSound(entry, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			Volume = 0,
+		});
+
+		fade.Completed:Wait();
+	end;
+
+	entry.Sound:Destroy();
+end;
+
+local function startBefore()
+	if state ~= 'Idle' and state ~= 'Rebuilding' then return end;
+
+	run += 1;
+	state = 'Before';
+
+	local template = pickTemplate(configuration.beforeFolder);
+
+	if template then
+		current = startSound(template, configuration.loopBefore, configuration.beforeFadeInDuration);
+	end;
+end;
+
+-- typhoon spawned: slow the current song to a halt, then suddenly start a During song
+local function startDuring()
+	if state ~= 'Idle' and state ~= 'Before' and state ~= 'After' then return end;
+
+	run += 1;
+
+	local myRun = run;
+	local previous = current;
+
+	current = nil;
+	state = 'During';
+
+	task.spawn(function()
+		if previous then
+			local slowDown = tweenSound(
+				previous,
+				configuration.slowDownDuration,
+				configuration.slowDownEasingStyle,
+				configuration.slowDownEasingDirection,
+				{
+					PlaybackSpeed = 0,
+				}
+			);
+
+			slowDown.Completed:Wait();
+
+			previous.Sound:Destroy();
+		end;
+
+		if myRun ~= run then return end;
+
+		local template = pickTemplate(configuration.duringFolder);
+
+		if template then
+			current = startSound(template, configuration.loopDuring, configuration.duringFadeInDuration);
+		end;
+	end);
+end;
+
+-- typhoon over: fade the During song out, then start an After song
+local function startAfter()
+	if state ~= 'During' then return end;
+
+	run += 1;
+
+	local myRun = run;
+	local previous = current;
+
+	current = nil;
+	state = 'After';
+
+	task.spawn(function()
+		if previous then
+			fadeOutAndDestroy(previous, configuration.duringFadeOutDuration);
+		end;
+
+		if myRun ~= run then return end;
+
+		local template = pickTemplate(configuration.afterFolder);
+
+		if template then
+			current = startSound(template, configuration.loopAfter, configuration.afterFadeInDuration);
+		end;
+	end);
+end;
+
+-- main menu / rebuild: stop the After song (also cancels it if it hasn't started yet)
+local function haltAfter(newState)
+	run += 1;
+
+	local entry = current;
+
+	current = nil;
+	state = newState;
+
+	if entry then
+		task.spawn(fadeOutAndDestroy, entry, configuration.stopFadeDuration);
+	end;
+end;
+
+-- back to Play from the main menu: replay the same After song
+local function resumeAfter()
+	if state ~= 'AfterStopped' then return end;
+
+	run += 1;
+	state = 'After';
+
+	local template = lastPicked[configuration.afterFolder] or pickTemplate(configuration.afterFolder);
+
+	if template then
+		current = startSound(template, configuration.loopAfter, configuration.afterResumeFadeInDuration);
+	end;
+end;
+
+player:GetAttributeChangedSignal(configuration.typhoonAttributeName):Connect(function()
+	if player:GetAttribute(configuration.typhoonAttributeName) == true then
+		startDuring();
+	else
+		startAfter();
+	end;
+end);
+
+returnToMenuEvent.Event:Connect(function()
+	if state == 'After' then
+		haltAfter('AfterStopped');
+	end;
+end);
+
+startPlayEvent.Event:Connect(resumeAfter);
+
+rebuildButton.Activated:Connect(function()
+	if state == 'After' and player:GetAttribute(configuration.reportAttributeName) == true then
+		haltAfter('Rebuilding');
+	end;
+end);
+
+-- ReportHandler clears ReportActive once the rebuilt map is loaded back in
+player:GetAttributeChangedSignal(configuration.reportAttributeName):Connect(function()
+	if player:GetAttribute(configuration.reportAttributeName) ~= true and state == 'Rebuilding' then
+		startBefore();
+	end;
+end);
+
+if not game:IsLoaded() then
+	game.Loaded:Wait();
+end;
+
+task.spawn(function()
+	preload(getTemplates(configuration.beforeFolder));
+
+	startBefore();
+
+	-- warm the cache so the During song can start instantly
+	preload(getTemplates(configuration.duringFolder));
+	preload(getTemplates(configuration.afterFolder));
+end);
