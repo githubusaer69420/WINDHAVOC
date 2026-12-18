@@ -6,6 +6,7 @@ local players = game:GetService('Players');
 local random = Random.new();
 
 local windProvider = nil;
+local velocityOverride = nil;
 local players = game:GetService('Players');
 
 DebrisService.configuration = {
@@ -138,7 +139,19 @@ function DebrisService.SetWindProvider(provider)
 	windProvider = provider;
 end;
 
+function DebrisService.SetVelocityOverride(provider)
+	velocityOverride = provider;
+end;
+
 local function getWindVelocity(position)
+	if velocityOverride then
+		local overrideVelocity = velocityOverride(position);
+
+		if typeof(overrideVelocity) == 'Vector3' then
+			return overrideVelocity;
+		end;
+	end;
+
 	if not windProvider then
 		return Vector3.zero;
 	end;
@@ -412,6 +425,49 @@ local function awardDestructionPoints()
 	player:SetAttribute(configuration.sessionPartsAttributeName, (player:GetAttribute(configuration.sessionPartsAttributeName) or 0) + 1);
 	player:SetAttribute(configuration.sessionPointsAttributeName, (player:GetAttribute(configuration.sessionPointsAttributeName) or 0) + points);
 	player:SetAttribute(configuration.pointsAttributeName, (player:GetAttribute(configuration.pointsAttributeName) or 0) + points);
+end;
+
+function DebrisService.LaunchPart(physicalPart)
+	if not physicalPart then return end;
+	if physicalPart:IsA('Model') then return end;
+
+	awardDestructionPoints();
+
+	local category = physicalPart.Parent and physicalPart.Parent.Name;
+
+	-- cut the part loose from the structure (welds, motors, constraints)
+	for _, joint in physicalPart:GetJoints() do
+		joint:Destroy();
+	end;
+
+	for _, descendant in physicalPart:GetDescendants() do
+		if descendant:IsA('JointInstance') or descendant:IsA('WeldConstraint') then
+			descendant:Destroy();
+		end;
+	end;
+
+	physicalPart:SetAttribute('Detached', true);
+	physicalPart:SetAttribute('DebrisType', category);
+
+	physicalPart.Anchored = false;
+	physicalPart.CanCollide = true;
+	physicalPart.Parent = getDebrisFolder();
+
+	scheduleCleanup(physicalPart, getCleanupPreset().DebrisLifetime);
+
+	DebrisService.RunVelocity(physicalPart);
+
+	local configuration = DebrisService.configuration;
+
+	physicalPart.AssemblyAngularVelocity = Vector3.new(
+		random:NextNumber(-configuration.shardSpin, configuration.shardSpin),
+		random:NextNumber(-configuration.shardSpin, configuration.shardSpin),
+		random:NextNumber(-configuration.shardSpin, configuration.shardSpin)
+	);
+
+	debugPrint('launched', physicalPart.Name, 'as flying debris');
+
+	return physicalPart;
 end;
 
 function DebrisService.DestroyPart(physicalPart)
