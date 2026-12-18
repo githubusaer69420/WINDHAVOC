@@ -52,7 +52,7 @@ local configuration = {
 	selectedTextColor = Color3.fromRGB(0, 0, 0),
 	selectedStrokeColor = Color3.fromRGB(62, 162, 255),
 	selectedBackgroundTransparency = 0,
-	selectedScale = 1.06,
+	selectedScale = 1.02,
 	popInDuration = 0.35,
 	popOutDuration = 0.2,
 	wobbleAngle = 0,
@@ -145,6 +145,7 @@ local stormCategories = {
 	{ Key = 'CAT3', MinKph = 178, Title = categoryData.CAT3.Title, Color = Color3.fromRGB(255, 140, 50) },
 	{ Key = 'CAT4', MinKph = 209, Title = categoryData.CAT4.Title, Color = Color3.fromRGB(255, 80, 60) },
 	{ Key = 'CAT5', MinKph = 252, Title = categoryData.CAT5.Title, Color = Color3.fromRGB(255, 60, 200) },
+	{ Key = 'SLUR', MinKph = 300, Title = 'SLURRICANE', Color = Color3.fromRGB(180, 0, 255) },
 };
 
 local statusColors = {
@@ -764,7 +765,7 @@ end);
 
 for _, buttonName in categoryOrder do
 	local button = spawnFrame:WaitForChild('SpawnButtonGrid'):WaitForChild(buttonName);
-	local stroke = button:FindFirstChildOfClass('UIStroke');
+	local stroke = button:FindFirstChild('ImageLabel'):FindFirstChildOfClass('UIStroke');
 	local scale = button:FindFirstChildOfClass('UIScale');
 
 	if not scale then
