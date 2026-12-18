@@ -69,9 +69,6 @@ local configuration = {
 	destinationPatterns = {'school', 'grocery'},
 	frontDistance = 6,
 	visitDuration = NumberRange.new(8, 18),
-	forgetChance = 0.3,
-	maxForgetAttempts = 2,
-	autoDestinationChance = 0.5,
 	anotherDestinationChance = 0.5,
 	arriveDistance = 1.5,
 	maxMoveAttempts = 20,
@@ -115,7 +112,12 @@ local configuration = {
 	knockdownDuration = NumberRange.new(2.5, 4),
 	knockbackSpeed = 18,
 	hitImmunity = 1.5,
-	brokenLegSpeedMultiplier = 0.55,
+	brokenLegSpeedMultiplier = 0.5,
+	detachMinMomentum = 400,
+	bleedInterval = 0.5,
+	torsoBleedPerSecond = 4,
+	detachBleedPerSecond = 6,
+	glassBleedPerSecondPerShard = 1.5,
 	minSpeedMultiplier = 0.25,
 	electrocuteBurstSpeed = 75,
 	electrocuteBlackenDelay = 0.2,
@@ -1645,30 +1647,14 @@ local function moveToShelter(resident, target)
 end;
 
 local function runOuting(resident)
-	local goToDestination = true;
-
-	if resident.forgetAttempts < configuration.maxForgetAttempts and random:NextNumber() < configuration.forgetChance then
-		resident.forgetAttempts += 1;
-
-		if resident.forgetAttempts < configuration.maxForgetAttempts then
-			print('npc forgot something');
-
-			goHome(resident);
-
-			return;
-		end;
-
-		goToDestination = random:NextNumber() < configuration.autoDestinationChance;
-	end;
-
-	while goToDestination do
+	while true do
 		local options = getOptions(resident);
 
 		if #options == 0 then break end;
 
 		visitDestination(resident, options[random:NextInteger(1, #options)]);
 
-		goToDestination = #getOptions(resident) > 0 and random:NextNumber() < configuration.anotherDestinationChance;
+		if #getOptions(resident) == 0 or random:NextNumber() >= configuration.anotherDestinationChance then break end;
 	end;
 
 	goHome(resident);
@@ -1930,7 +1916,9 @@ local function applyBrokenLimbs(resident)
 	if not resident.model or not resident.broken then return end;
 
 	for limbName in resident.broken do
-		breakLimb(resident.model, limbName);
+		if not resident.detached[limbName] then
+			breakLimb(resident.model, limbName);
+		end;
 	end;
 end;
 
@@ -1984,6 +1972,23 @@ local function ragdollResident(resident)
 	resident.bodyParts = collectBodyParts(model);
 end;
 
+local function stopScream(resident)
+	local sound = resident.screamSound;
+
+	resident.screamSound = nil;
+
+	if not sound then return end;
+
+	local emitter = sound.Parent;
+
+	sound:Stop();
+	sound:Destroy();
+
+	if emitter and emitter.Name == 'SoundEmitter' then
+		emitter:Destroy();
+	end;
+end;
+
 local function killResident(resident)
 	if resident.dead then return end;
 
@@ -1991,6 +1996,7 @@ local function killResident(resident)
 	resident.outside = false;
 	resident.roamTarget = nil;
 
+	stopScream(resident);
 	cancelThread(resident);
 
 	task.spawn(clearDoorHold, resident);
@@ -1998,7 +2004,7 @@ local function killResident(resident)
 end;
 
 local function playSound(category, position)
-	SoundModule.PlaySoundAtPosition(category, position, configuration.soundGroupName);
+	return SoundModule.PlaySoundAtPosition(category, position, configuration.soundGroupName);
 end;
 
 local function playScream(resident, position)
@@ -2007,8 +2013,92 @@ local function playScream(resident, position)
 	if now - resident.lastScream < configuration.screamCooldown then return end;
 
 	resident.lastScream = now;
+	resident.screamSound = playSound(configuration.screamSoundCategory, position);
+end;
 
-	playSound(configuration.screamSoundCategory, position);
+local function getBleedRate(resident)
+	local rate = 0;
+
+	if resident.torsoBleed then
+		rate += configuration.torsoBleedPerSecond;
+	end;
+
+	for _ in resident.detached do
+		rate += configuration.detachBleedPerSecond;
+	end;
+
+	rate += resident.stuckShards * configuration.glassBleedPerSecondPerShard;
+
+	return rate;
+end;
+
+local function startBleeding(resident)
+	if resident.bleedThread or resident.dead then return end;
+
+	resident.bleedThread = task.spawn(function()
+		while not resident.dead do
+			task.wait(configuration.bleedInterval);
+
+			local model = resident.model;
+			local humanoid = model and model.Parent and model:FindFirstChildOfClass('Humanoid');
+
+			if not humanoid then break end;
+
+			local rate = getBleedRate(resident);
+
+			if rate > 0 then
+				local newHealth = humanoid.Health - rate * configuration.bleedInterval;
+
+				if newHealth <= 0 then
+					killResident(resident);
+
+					break;
+				end;
+
+				humanoid.Health = newHealth;
+			end;
+		end;
+
+		resident.bleedThread = nil;
+	end);
+end;
+
+local function detachLimb(resident, limbName, impactVelocity)
+	local model = resident.model;
+	local motorName = limbMotorNames[limbName];
+
+	if not model or not motorName or resident.detached[limbName] then return false end;
+
+	for _, motor in model:GetDescendants() do
+		if motor:IsA('Motor6D') and motor.Name == motorName and motor.Part0 and motor.Part1 then
+			local limb = motor.Part1;
+
+			for _, descendant in model:GetDescendants() do
+				if descendant:IsA('BallSocketConstraint') and descendant.Name == 'BrokenConstraint' and descendant.Attachment1 and descendant.Attachment1.Parent == limb then
+					descendant:Destroy();
+				end;
+			end;
+
+			for _, child in limb:GetChildren() do
+				if child.Name == 'BrokenAttachment' then
+					child:Destroy();
+				end;
+			end;
+
+			motor:Destroy();
+
+			limb.CanCollide = true;
+			limb.Massless = false;
+			limb.AssemblyLinearVelocity = impactVelocity * 0.5;
+
+			resident.detached[limbName] = true;
+			resident.broken[limbName] = true;
+
+			return true;
+		end;
+	end;
+
+	return false;
 end;
 
 local function getBodyPartName(model, part)
@@ -2063,7 +2153,7 @@ local function knockDown(resident, impactVelocity)
 	end;
 
 	task.delay(random:NextNumber(configuration.knockdownDuration.Min, configuration.knockdownDuration.Max), function()
-		if resident.dead or resident.electrocuting or resident.model ~= model or not model.Parent then return end;
+		if resident.dead or resident.electrocuting or resident.torsoBleed or resident.model ~= model or not model.Parent then return end;
 
 		model:SetAttribute('Ragdoll', 0);
 
@@ -2103,6 +2193,25 @@ local function handleSevereHit(resident, bodyPartName, hit)
 
 	if limbMotorNames[bodyPartName] then
 		resident.broken[bodyPartName] = true;
+
+		local momentum = hit.AssemblyMass * hit.AssemblyLinearVelocity.Magnitude;
+
+		if momentum >= configuration.detachMinMomentum then
+			if detachLimb(resident, bodyPartName, hit.AssemblyLinearVelocity) then
+				startBleeding(resident);
+			end;
+		end;
+
+		if resident.broken.LeftLeg and resident.broken.RightLeg then
+			killResident(resident);
+
+			return;
+		end;
+	else
+		resident.torsoBleed = true;
+
+		task.spawn(clearDoorHold, resident);
+		startBleeding(resident);
 	end;
 
 	knockDown(resident, hit.AssemblyLinearVelocity);
@@ -2141,6 +2250,8 @@ local function handleGlassHit(resident, bodyPart, shard)
 	shard:Destroy();
 
 	resident.stuckShards += 1;
+
+	startBleeding(resident);
 
 	local now = os.clock();
 
@@ -2327,6 +2438,9 @@ hookDebrisDamage = function(resident)
 	resident.hitImmuneUntil = 0;
 	resident.lastScream = 0;
 	resident.lastStab = 0;
+	resident.detached = {};
+	resident.torsoBleed = false;
+	resident.screamSound = nil;
 
 	local function onTouched(bodyPart, hit)
 		if resident.dead or resident.electrocuting or resident.model ~= model then return end;
@@ -2497,6 +2611,10 @@ local function clearResidents()
 		if coroutine.status(resident.thread) ~= 'dead' then
 			task.cancel(resident.thread);
 		end;
+		
+		if resident.bleedThread and coroutine.status(resident.bleedThread) ~= 'dead' then
+			task.cancel(resident.bleedThread);
+		end;
 
 		if resident.model then
 			resident.model:Destroy();
@@ -2572,7 +2690,6 @@ local function createResident(house, index, count, baseCFrame)
 		axisDirection = spawnPart.CFrame.LookVector,
 		roamTarget = nil,
 		visited = {},
-		forgetAttempts = 0,
 		outside = false,
 		sawStorm = false,
 		retreating = false,
