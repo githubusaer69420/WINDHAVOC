@@ -290,10 +290,18 @@ end);
 returnToMenuEvent.Event:Connect(function()
 	if state == 'After' then
 		haltAfter('AfterStopped');
+	elseif state == 'Before' then
+		haltAfter('Idle');
 	end;
 end);
 
-startPlayEvent.Event:Connect(resumeAfter);
+startPlayEvent.Event:Connect(function()
+	if state == 'AfterStopped' then
+		resumeAfter();
+	elseif state == 'Idle' then
+		startBefore();
+	end;
+end);
 
 rebuildButton.Activated:Connect(function()
 	if state == 'After' and player:GetAttribute(configuration.reportAttributeName) == true then
@@ -314,10 +322,6 @@ end;
 
 task.spawn(function()
 	preload(getTemplates(configuration.beforeFolder));
-
-	startBefore();
-
-	-- warm the cache so the During song can start instantly
 	preload(getTemplates(configuration.duringFolder));
 	preload(getTemplates(configuration.afterFolder));
 end);
