@@ -117,6 +117,7 @@ local configuration = {
 		{ Phase = 'Winds Subsiding', EndsAt = 0.9 },
 	},
 	rainRampDuration = 8,
+	decimationPhase = 'Decimation',
 	audioFullWind = 1,
 	audioEaseSpeed = 1.5,
 	audioOutDuration = 6,
@@ -146,6 +147,7 @@ local configuration = {
 		Glass = 70,
 		Wires = 60,
 	},
+	maxDebrisSpeed = 2500,
 };
 
 TyphoonSimulation.configuration = configuration;
@@ -183,6 +185,8 @@ local stormDuration = configuration.duration;
 local stormFrontSpread = configuration.frontSpread;
 local currentPhase = 'Idle';
 local phaseRun = 0;
+local stormProfile = nil;
+local stormStartDelay = configuration.startDelay;
 local lastCategory = nil;
 local categoryOrder = {'TD', 'TS', 'CAT1', 'CAT2', 'CAT3', 'CAT4', 'CAT5'};
 
@@ -599,7 +603,7 @@ end;
 local function windToSpeed(wind)
 	if wind <= configuration.minWind then return 0 end;
 
-	return configuration.windBaseSpeed + wind * configuration.windSpeedScale;
+	return math.min(configuration.windBaseSpeed + wind * configuration.windSpeedScale, configuration.maxDebrisSpeed);
 end;
 
 local function sampleWind(position)
@@ -663,6 +667,24 @@ local function initialize()
 	debugPrint('found', #windEffectEmitters, 'wind effect emitters');
 
 	setupAmbientClouds();
+end;
+
+local function computeEnvelope(localProgress)
+	local profile = stormProfile;
+
+	if not profile then
+		return math.sin(localProgress * math.pi) ^ 1.6;
+	end;
+
+	if localProgress < profile.RiseFraction then
+		return (localProgress / profile.RiseFraction) ^ profile.RiseExponent;
+	end;
+
+	if localProgress > 1 - profile.FallFraction then
+		return math.max((1 - localProgress) / profile.FallFraction, 0) ^ profile.FallExponent;
+	end;
+
+	return 1;
 end;
 
 local function execute()
@@ -758,11 +780,11 @@ local function execute()
 	DebrisService.SetWindProvider(getDebrisVelocity);
 	DestructionService.SetWireWindProvider(sampleWind);
 
-	local cloudLead = math.clamp(configuration.cloudLeadTime, 0, configuration.startDelay);
+	local cloudLead = math.clamp(configuration.cloudLeadTime, 0, stormStartDelay);
 
-	debugPrint('waiting', configuration.startDelay, 'seconds before storm starts, clouds roll in', cloudLead, 'seconds before that');
+	debugPrint('waiting', stormStartDelay, 'seconds before storm starts, clouds roll in', cloudLead, 'seconds before that');
 
-	if not waitInterruptible(configuration.startDelay - cloudLead) then return end;
+	if not waitInterruptible(stormStartDelay - cloudLead) then return end;
 
 	setPhase('Typhoon Formation');
 	startClouds();
@@ -816,7 +838,8 @@ local function execute()
 			local envelope = math.sin(localProgress * math.pi) ^ 1.6;
 			local localTurbulence = 1 + math.noise(elapsed * 0.8, structure.Seed, 0) * configuration.localTurbulenceAmount;
 			local wind = math.clamp((envelope * localTurbulence * stormTurbulence + gustBoost * envelope) * structure.Shelter * stormIntensity, 0, stormIntensity);
-
+			local envelope = computeEnvelope(localProgress);
+			
 			structure.Wind = wind;
 
 			if wind > peakWind then
@@ -992,6 +1015,53 @@ function TyphoonSimulation.Start(intensity, options)
 				setPhase('Idle');
 			end;
 		end);
+	end);
+
+	return true;
+end;
+
+function TyphoonSimulation.Decimate(options)
+	if running then return false end;
+
+	running = true;
+	stopRequested = false;
+	reportedWind = 0;
+	phaseRun += 1;
+
+	setPhase(configuration.decimationPhase);
+
+	task.spawn(function()
+		local success, message = pcall(function()
+			if not game:IsLoaded() then
+				game.Loaded:Wait();
+			end;
+
+			local currentMap = workspace:FindFirstChild('CurrentMap');
+			local village = currentMap and currentMap:FindFirstChildOfClass('Model');
+
+			if not village then return end;
+
+			for _, child in village:GetChildren() do
+				if child:IsA('Model') then
+					DestructionService.InitStructure(child);
+				end;
+			end;
+
+			local boxCFrame = village:GetBoundingBox();
+			local decimationOptions = table.clone(options or {});
+
+			decimationOptions.Center = boxCFrame.Position;
+
+			DestructionService.Decimate(decimationOptions);
+		end);
+
+		if not success then
+			warn('Typhoon Simulation: decimation failed ' .. tostring(message));
+		end;
+
+		running = false;
+
+		setPhase('Idle');
 	end);
 
 	return true;
