@@ -5,6 +5,7 @@ local pathfindingService = game:GetService('PathfindingService');
 local runService = game:GetService('RunService');
 
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
+local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local ragdollModule = require(replicatedStorage:WaitForChild('Ragdoll'));
 
 local template = replicatedStorage:WaitForChild('Resident');
@@ -22,13 +23,13 @@ local configuration = {
 	npcScale = 1.1,
 	spawnPartSize = Vector3.new(2, 2, 1),
 	spawnPartGap = 2,
-	spawnPartTransparency = 0.5,
+	spawnPartTransparency = 1,
 	doorOpenDuration = 0.6,
 	doorOpenAngle = 90,
 	doorHingeSide = 1,
 	doorCloseDelay = 0.5,
 	doubleDoorRange = 1.5,
-	walkSpeed = 24,
+	walkSpeed = 16,
 	walkDistance = 10,
 	personalSpace = 3.5,
 	neighborRange = 18,
@@ -107,6 +108,23 @@ local configuration = {
 		Windows = 25,
 		Doors = 15,
 	},
+
+	-- multiple residents per house
+	residentsPerHouse = NumberRange.new(1, 5), -- random amount per house (inclusive)
+	spawnSpacing = 3, -- studs between family members' spawn spots inside the house
+	leaveStagger = NumberRange.new(0, 2), -- extra random delay so a family doesn't jam the door
+
+	-- wandering only happens after storms of these categories
+	wanderCategories = {
+		CAT3 = true,
+		CAT4 = true,
+		CAT5 = true,
+	},
+
+	-- shelter picking when a house is breached
+	shelterCrowdPenalty = 6, -- extra "distance" per resident already inside a candidate shelter
+	homeShelterBonus = 0.6, -- multiplier (<1 prefers going back to their own house if it's intact)
+	relocateRetryDelay = 3, -- seconds before retrying when no safe shelter exists
 };
 
 local random = Random.new();
@@ -114,6 +132,7 @@ local accessoriesFolder = replicatedStorage:FindFirstChild(configuration.accesso
 
 local residents = {};
 local destinations = {};
+local shelters = {};
 local doorControllers = {};
 local activeMap = nil;
 local hookDebrisDamage = nil;
@@ -495,12 +514,12 @@ local function getSidePositions(primary, structure)
 	return Vector3.new(front.X, floorY, front.Z), Vector3.new(inside.X, floorY, inside.Z);
 end;
 
-local function createSpawnPart(primary, structure)
+local function createSpawnPart(cframe)
 	local spawnPart = Instance.new('Part');
 
 	spawnPart.Name = configuration.spawnPartName;
 	spawnPart.Size = configuration.spawnPartSize;
-	spawnPart.CFrame = getBehindCFrame(primary, structure);
+	spawnPart.CFrame = cframe;
 	spawnPart.Transparency = configuration.spawnPartTransparency;
 	spawnPart.Anchored = true;
 	spawnPart.CanCollide = false;
@@ -626,7 +645,7 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	initDoorProtection(door, collisions);
 
 	local latestGoal = 0;
-	
+
 	local openSound = createDoorSound(primary, 'DoorOpenSound', configuration.doorOpenSoundId);
 	local closeSound = createDoorSound(primary, 'DoorCloseSound', configuration.doorCloseSoundId);
 
@@ -646,7 +665,7 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 		if goal > 0 then
 			playDoorSound(openSound);
 			target = mode == 'in' and -1 or 1;
-			
+
 			for part in collisions do
 				if part.Parent then
 					part.CanCollide = false;
@@ -678,18 +697,19 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 	end;
 end;
 
-local function getDoorController(destination)
-	local controller = doorControllers[destination.door];
+-- one controller per door; works for houses and public buildings alike
+local function getDoorController(shelter)
+	local controller = doorControllers[shelter.door];
 
 	if controller then
 		return controller;
 	end;
 
 	local swing = createDoorSwing(
-		destination.door,
-		destination.primary,
-		destination.insidePosition,
-		destination.hingeSide
+		shelter.door,
+		shelter.primary,
+		shelter.insidePosition,
+		shelter.hingeSide
 	);
 
 	controller = {
@@ -714,9 +734,32 @@ local function getDoorController(destination)
 		end;
 	end;
 
-	doorControllers[destination.door] = controller;
+	doorControllers[shelter.door] = controller;
 
 	return controller;
+end;
+
+-- door usage that is tracked per resident so it can be released if the resident's thread is cancelled
+local function openDoorFor(resident, controller, mode)
+	resident.openDoors[controller] = true;
+
+	controller.open(mode);
+end;
+
+local function closeDoorFor(resident, controller)
+	if not resident.openDoors[controller] then return end;
+
+	resident.openDoors[controller] = nil;
+
+	controller.close();
+end;
+
+local function isShelterBreached(shelter)
+	if not shelter.structure:IsDescendantOf(workspace) then
+		return true;
+	end;
+
+	return DestructionService.IsStructureBreached(shelter.structure.Name);
 end;
 
 local function spawnNpc(resident)
@@ -743,6 +786,7 @@ local function spawnNpc(resident)
 
 	resident.model = model;
 	resident.outside = false;
+	resident.shelter = resident.home;
 	hookDebrisDamage(resident);
 	stabilizeNpcHumanoid(model);
 	attachWalkAnimation(model);
@@ -1044,17 +1088,79 @@ local function isSpotTaken(resident, spot)
 	return false;
 end;
 
-local function isPointNavigableInside(structure, originPosition, candidatePosition, expectedFloorY)
+local roamBoundsCache = setmetatable({}, {__mode = 'k'});
+
+local function getRoamBounds(structure)
+	local cached = roamBoundsCache[structure];
+
+	if cached then
+		return cached;
+	end;
+
+	local success, boxCFrame, boxSize = pcall(function()
+		return structure:GetBoundingBox();
+	end);
+
+	if not success or not boxCFrame then
+		return nil;
+	end;
+
+	local bounds;
+
+	if boxCFrame.UpVector.Y > 0.99 then
+		bounds = {CFrame = boxCFrame, Size = boxSize};
+	else
+		-- tilted pivot: build a world-aligned box from the parts instead
+		local minPoint = Vector3.one * math.huge;
+		local maxPoint = -Vector3.one * math.huge;
+
+		for _, part in structure:GetDescendants() do
+			if part:IsA('BasePart') then
+				local cf, size = part.CFrame, part.Size;
+				local half = Vector3.new(
+					(math.abs(cf.RightVector.X) * size.X + math.abs(cf.UpVector.X) * size.Y + math.abs(cf.LookVector.X) * size.Z) / 2,
+					(math.abs(cf.RightVector.Y) * size.X + math.abs(cf.UpVector.Y) * size.Y + math.abs(cf.LookVector.Y) * size.Z) / 2,
+					(math.abs(cf.RightVector.Z) * size.X + math.abs(cf.UpVector.Z) * size.Y + math.abs(cf.LookVector.Z) * size.Z) / 2
+				);
+
+				minPoint = minPoint:Min(cf.Position - half);
+				maxPoint = maxPoint:Max(cf.Position + half);
+			end;
+		end;
+
+		bounds = {CFrame = CFrame.new((minPoint + maxPoint) / 2), Size = maxPoint - minPoint};
+	end;
+
+	roamBoundsCache[structure] = bounds;
+
+	return bounds;
+end;
+
+local function isInsideDoorPlane(plane, position, margin)
+	if not plane then return true end;
+
+	return flatten(position - plane.Origin):Dot(plane.Inward) > margin;
+end;
+
+local roamDebug = true; -- turn off once fixed
+
+local function isPointNavigableInside(structure, originPosition, candidatePosition, expectedFloorY, relaxed, plane)
 	local boxSuccess, boxCFrame, boxSize = pcall(function()
 		return structure:GetBoundingBox();
 	end);
 
-	if boxSuccess and boxCFrame and boxSize then
-		local localPoint = boxCFrame:PointToObjectSpace(candidatePosition);
+	local bounds = getRoamBounds(structure);
 
-		if math.abs(localPoint.X) > math.max(boxSize.X / 2 - 1, 0.5) or math.abs(localPoint.Z) > math.max(boxSize.Z / 2 - 1, 0.5) then
-			return false, candidatePosition;
+	if bounds then
+		local localPoint = bounds.CFrame:PointToObjectSpace(candidatePosition);
+
+		if math.abs(localPoint.X) > math.max(bounds.Size.X / 2 - 1, 0.5) or math.abs(localPoint.Z) > math.max(bounds.Size.Z / 2 - 1, 0.5) then
+			return false, candidatePosition, 'outsideBox';
 		end;
+	end;
+	
+	if not isInsideDoorPlane(plane, candidatePosition, plane and plane.Margin or 0) then
+		return false, candidatePosition, 'beyondDoor';
 	end;
 
 	local downHit = workspace:Raycast(
@@ -1064,24 +1170,40 @@ local function isPointNavigableInside(structure, originPosition, candidatePositi
 	);
 
 	if not downHit then
-		return false, candidatePosition;
+		return false, candidatePosition, 'noFloor';
 	end;
 
 	local resolvedFloorY = downHit.Position.Y;
+	local maxDelta = relaxed and configuration.maxRoamFloorDelta * 2 or configuration.maxRoamFloorDelta;
 
-	if math.abs(resolvedFloorY - expectedFloorY) > configuration.maxRoamFloorDelta then
-		return false, candidatePosition;
+	if math.abs(resolvedFloorY - expectedFloorY) > maxDelta then
+		return false, candidatePosition, 'floorDelta';
 	end;
 
 	local groundedPoint = Vector3.new(candidatePosition.X, resolvedFloorY, candidatePosition.Z);
-	local upHit = workspace:Raycast(groundedPoint + Vector3.new(0, 0.5, 0), Vector3.new(0, 5.5, 0), sharedRaycastParams);
+	
+	local indoors = downHit.Instance:IsDescendantOf(structure);
 
-	if upHit then
-		return false, groundedPoint;
+	if not indoors then
+		local roofHit = workspace:Raycast(groundedPoint + Vector3.new(0, 0.5, 0), Vector3.new(0, 60, 0), sharedRaycastParams);
+
+		indoors = roofHit ~= nil and roofHit.Instance:IsDescendantOf(structure);
+	end;
+
+	if not indoors then
+		return false, groundedPoint, 'outdoors';
+	end;
+	
+	if not relaxed then
+		local upHit = workspace:Raycast(groundedPoint + Vector3.new(0, 0.5, 0), Vector3.new(0, 5.5, 0), sharedRaycastParams);
+
+		if upHit then
+			return false, groundedPoint, 'blockedAbove';
+		end;
 	end;
 
 	local path = pathfindingService:CreatePath({
-		AgentRadius = configuration.agentRadius,
+		AgentRadius = relaxed and 1 or configuration.agentRadius,
 		AgentHeight = 5,
 		AgentCanJump = true,
 	});
@@ -1091,36 +1213,56 @@ local function isPointNavigableInside(structure, originPosition, candidatePositi
 	end);
 
 	if not pathSuccess or path.Status ~= Enum.PathStatus.Success then
-		return false, groundedPoint;
+		return false, groundedPoint, 'noPath';
 	end;
-
-	return true, groundedPoint;
+	
+	if plane then
+		for index, waypoint in path:GetWaypoints() do
+			if index > 1 and not isInsideDoorPlane(plane, waypoint.Position, 0) then
+				return false, groundedPoint, 'pathLeavesBuilding';
+			end;
+		end;
+	end;
+	
+	return true, groundedPoint, 'ok';
 end;
 
-local function pickStructureRoamPoint(resident, structure, originPosition, floorY, anchorPosition)
+local function pickStructureRoamPoint(resident, structure, originPosition, floorY, anchorPosition, relaxed, plane)
 	if not structure or not structure.Parent then
 		return nil;
 	end;
 
-	local success, boxCFrame, boxSize = pcall(function()
-		return structure:GetBoundingBox();
-	end);
+	local rejects = {};
 
-	if success and boxCFrame and boxSize then
-		local halfX = math.max(boxSize.X / 2 - configuration.roamPadding, 1);
-		local halfZ = math.max(boxSize.Z / 2 - configuration.roamPadding, 1);
+	local function tryCandidate(candidate)
+		if isSpotTaken(resident, candidate) then
+			rejects.taken = (rejects.taken or 0) + 1;
+
+			return nil;
+		end;
+
+		local valid, resolvedPoint, reason = isPointNavigableInside(structure, originPosition, candidate, floorY, relaxed, plane);
+
+		if valid then
+			return resolvedPoint;
+		end;
+
+		rejects[reason] = (rejects[reason] or 0) + 1;
+
+		return nil;
+	end;
+
+	local bounds = getRoamBounds(structure);
+
+	if bounds then
+		local halfX = math.max(bounds.Size.X / 2 - configuration.roamPadding, 1);
+		local halfZ = math.max(bounds.Size.Z / 2 - configuration.roamPadding, 1);
 
 		for _ = 1, configuration.roamCandidateAttempts do
-			local worldPoint = boxCFrame * Vector3.new(random:NextNumber(-halfX, halfX), 0, random:NextNumber(-halfZ, halfZ));
-			local candidate = Vector3.new(worldPoint.X, floorY, worldPoint.Z);
+			local worldPoint = bounds.CFrame * Vector3.new(random:NextNumber(-halfX, halfX), 0, random:NextNumber(-halfZ, halfZ));
+			local point = tryCandidate(Vector3.new(worldPoint.X, floorY, worldPoint.Z));
 
-			if isSpotTaken(resident, candidate) then continue end;
-
-			local valid, resolvedPoint = isPointNavigableInside(structure, originPosition, candidate, floorY);
-
-			if valid then
-				return resolvedPoint;
-			end;
+			if point then return point end;
 		end;
 	end;
 
@@ -1129,27 +1271,33 @@ local function pickStructureRoamPoint(resident, structure, originPosition, floor
 			for _ = 1, 6 do
 				local theta = random:NextNumber(0, math.pi * 2);
 				local distance = random:NextNumber(2, radius);
-				local candidate = Vector3.new(
+				local point = tryCandidate(Vector3.new(
 					anchorPosition.X + math.cos(theta) * distance,
 					floorY,
 					anchorPosition.Z + math.sin(theta) * distance
-				);
+					));
 
-				if isSpotTaken(resident, candidate) then continue end;
-
-				local valid, resolvedPoint = isPointNavigableInside(structure, originPosition, candidate, floorY);
-
-				if valid then
-					return resolvedPoint;
-				end;
+				if point then return point end;
 			end;
 		end;
+	end;
+
+	if roamDebug and (os.clock() - (resident.lastRoamWarn or 0)) > 3 then
+		resident.lastRoamWarn = os.clock();
+
+		local parts = {};
+
+		for reason, count in rejects do
+			table.insert(parts, reason .. '=' .. count);
+		end;
+
+		warn('Resident roam failed in ' .. structure.Name .. (relaxed and ' (relaxed)' or '') .. ': ' .. table.concat(parts, ', '));
 	end;
 
 	return nil;
 end;
 
-local function roamInStructureFor(resident, structure, floorY, durationSeconds, anchorPosition)
+local function roamInStructureFor(resident, structure, floorY, durationSeconds, anchorPosition, plane)
 	local deadline = os.clock() + durationSeconds;
 
 	while os.clock() < deadline do
@@ -1157,12 +1305,20 @@ local function roamInStructureFor(resident, structure, floorY, durationSeconds, 
 
 		if not humanoid or not rootPart then break end;
 
-		local roamTarget = pickStructureRoamPoint(resident, structure, rootPart.Position, floorY, anchorPosition);
+		local roamTarget = pickStructureRoamPoint(resident, structure, rootPart.Position, floorY, anchorPosition, false, plane);
+
+		if not roamTarget then
+			roamTarget = pickStructureRoamPoint(resident, structure, rootPart.Position, floorY, anchorPosition, true, plane);
+		end;
 
 		if roamTarget then
 			resident.roamTarget = roamTarget;
 			walkDirect(humanoid, rootPart, roamTarget);
 			resident.roamTarget = nil;
+
+			if plane and anchorPosition and rootPart.Parent and not isInsideDoorPlane(plane, rootPart.Position, 0) then
+				walkDirect(humanoid, rootPart, anchorPosition);
+			end;
 		else
 			task.wait(0.25);
 		end;
@@ -1173,10 +1329,32 @@ local function leaveBuilding(resident, humanoid, rootPart, spots, closeDoor)
 	walkDirect(humanoid, rootPart, spots.doorway);
 
 	resident.outside = true;
+	resident.shelter = nil;
 
 	task.wait(configuration.doorCloseDelay);
 
 	closeDoor();
+end;
+
+-- walks the resident out of whatever building they're currently in. returns false if it couldn't
+local function exitShelter(resident)
+	local shelter = resident.shelter;
+
+	if not shelter then return true end;
+
+	local humanoid, rootPart = getParts(resident);
+
+	if not humanoid or not rootPart then return false end;
+
+	local controller = shelter.controller;
+
+	walkDirect(humanoid, rootPart, shelter.insidePosition);
+	openDoorFor(resident, controller, 'out');
+	leaveBuilding(resident, humanoid, rootPart, shelter.spots, function()
+		closeDoorFor(resident, controller);
+	end);
+
+	return true;
 end;
 
 local function getStopTarget(rootPart, direction)
@@ -1218,7 +1396,8 @@ local function getOptions(resident)
 	local options = {};
 
 	for _, destination in destinations do
-		if not resident.visited[destination.structure] then
+		-- skip buildings that have been wrecked, nobody goes shopping in a pile of rubble
+		if not resident.visited[destination.structure] and destination.structure:IsDescendantOf(workspace) and not destination.breached then
 			table.insert(options, destination);
 		end;
 	end;
@@ -1258,18 +1437,25 @@ local function clearDoorHold(resident)
 
 	resident.hold = nil;
 
-	if not hold then return end;
+	if hold then
+		if hold.slot then
+			hold.controller.queue[hold.slot] = nil;
+		end;
 
-	if hold.slot then
-		hold.controller.queue[hold.slot] = nil;
+		if hold.open then
+			hold.controller.close();
+		end;
+
+		if hold.passing then
+			hold.controller.passing = false;
+		end;
 	end;
 
-	if hold.open then
-		hold.controller.close();
-	end;
+	-- release any doors this resident was holding open (house doors, shelter doors)
+	for controller in resident.openDoors do
+		resident.openDoors[controller] = nil;
 
-	if hold.passing then
-		hold.controller.passing = false;
+		task.spawn(controller.close);
 	end;
 end;
 
@@ -1328,6 +1514,7 @@ local function visitDestination(resident, destination)
 	walkDirect(humanoid, rootPart, destination.insidePosition);
 
 	resident.outside = false;
+	resident.shelter = destination;
 
 	task.wait(configuration.doorCloseDelay);
 	controller.close();
@@ -1339,7 +1526,7 @@ local function visitDestination(resident, destination)
 	local stayDuration = random:NextNumber(configuration.visitDuration.Min, configuration.visitDuration.Max);
 	local destinationFloorY = destination.primary.Position.Y - destination.primary.Size.Y / 2;
 
-	roamInStructureFor(resident, destination.structure, destinationFloorY, stayDuration, destination.insidePosition);
+	roamInStructureFor(resident, destination.structure, destinationFloorY, stayDuration, destination.insidePosition, destination.plane);
 
 	humanoid, rootPart = getParts(resident);
 
@@ -1370,18 +1557,66 @@ local function goHome(resident)
 	local humanoid, rootPart = getParts(resident);
 
 	if humanoid then
+		local controller = resident.home.controller;
+
 		walkToDoorFront(resident, humanoid, rootPart, resident.frontPosition);
 
-		resident.swingDoor(1, configuration.doorEnterSwing);
+		openDoorFor(resident, controller, configuration.doorEnterSwing);
 		walkDirect(humanoid, rootPart, resident.spawnPart.Position);
 
 		resident.outside = false;
+		resident.shelter = resident.home;
 
 		task.wait(configuration.doorCloseDelay);
-		resident.swingDoor(0);
+		closeDoorFor(resident, controller);
 	end;
 
 	resident.outside = false;
+end;
+
+-- gets the resident back to their own house from wherever they are (another shelter, the street, ruins)
+local function returnHome(resident)
+	local humanoid = getParts(resident);
+
+	if not humanoid then return false end;
+
+	if resident.shelter ~= resident.home then
+		if not exitShelter(resident) then return false end;
+
+		goHome(resident);
+	end;
+
+	return true;
+end;
+
+-- walks the resident into a different building (used when their shelter is breached or they get caught outside)
+local function moveToShelter(resident, target)
+	if resident.shelter == target then return end;
+
+	if resident.shelter and not exitShelter(resident) then return end;
+
+	if target == resident.home then
+		goHome(resident);
+
+		return;
+	end;
+
+	local humanoid, rootPart = getParts(resident);
+
+	if not humanoid or not rootPart then return end;
+
+	local controller = target.controller;
+
+	walkDirect(humanoid, rootPart, target.frontPosition);
+
+	openDoorFor(resident, controller, configuration.doorEnterSwing);
+	walkDirect(humanoid, rootPart, target.insidePosition);
+
+	resident.outside = false;
+	resident.shelter = target;
+
+	task.wait(configuration.doorCloseDelay);
+	closeDoorFor(resident, controller);
 end;
 
 local function runOuting(resident)
@@ -1414,55 +1649,52 @@ local function runOuting(resident)
 	goHome(resident);
 end;
 
+-- house door is gone / nothing left to visit: just keep milling around the property
+local function idleAtHome(resident)
+	local houseFloorY = resident.home.floorY;
+
+	while not resident.dead do
+		spawnNpc(resident);
+		roamInStructureFor(resident, resident.structure, houseFloorY, 5, resident.spawnPart.Position);
+		task.wait();
+	end;
+end;
+
 local function runRoutine(resident)
 	spawnNpc(resident);
 
-	local houseFloorY = resident.primary.Position.Y - resident.primary.Size.Y / 2;
+	local houseFloorY = resident.home.floorY;
 
 	while #getOptions(resident) > 0 do
-		if not resident.primary:IsDescendantOf(workspace) then return end;
+		if not resident.primary:IsDescendantOf(workspace) then return idleAtHome(resident) end;
 
 		spawnNpc(resident);
 
-		local waitTime = random:NextNumber(configuration.leaveDelay.Min, configuration.leaveDelay.Max);
+		local waitTime = random:NextNumber(configuration.leaveDelay.Min, configuration.leaveDelay.Max)
+			+ random:NextNumber(configuration.leaveStagger.Min, configuration.leaveStagger.Max);
 
 		roamInStructureFor(resident, resident.structure, houseFloorY, waitTime, resident.spawnPart.Position);
 
 		while TyphoonSimulation.IsRunning() do
-			if not resident.primary:IsDescendantOf(workspace) then return end;
+			if not resident.primary:IsDescendantOf(workspace) then return idleAtHome(resident) end;
 
 			spawnNpc(resident);
 			roamInStructureFor(resident, resident.structure, houseFloorY, configuration.stormCheckInterval, resident.spawnPart.Position);
+			task.wait();
 		end;
 
-		if not resident.primary:IsDescendantOf(workspace) then return end;
+		if not resident.primary:IsDescendantOf(workspace) then return idleAtHome(resident) end;
 
 		spawnNpc(resident);
 
-		local humanoid, rootPart = getParts(resident);
-
-		if not humanoid then return end;
-
-		walkDirect(humanoid, rootPart, resident.spawnPart.Position);
-
-		humanoid, rootPart = getParts(resident);
-
-		if not humanoid or not rootPart then return end;
-
-		resident.swingDoor(1, 'out');
-		leaveBuilding(resident, humanoid, rootPart, resident.spots, function()
-			resident.swingDoor(0);
-		end);
+		if not exitShelter(resident) then return end;
 
 		walkForward(resident);
 
 		runOuting(resident);
 	end;
 
-	while resident.primary:IsDescendantOf(workspace) do
-		spawnNpc(resident);
-		roamInStructureFor(resident, resident.structure, houseFloorY, 5, resident.spawnPart.Position);
-	end;
+	idleAtHome(resident);
 end;
 
 local function isStormActive()
@@ -1475,33 +1707,129 @@ local function isStormActive()
 	return mph >= configuration.retreatWindspeed;
 end;
 
-local function retreatHome(resident)
+local function shouldWander()
+	return configuration.wanderCategories[TyphoonSimulation.GetLastCategory()] == true;
+end;
+
+-- nearest intact building (houses and public buildings alike), preferring home and quieter buildings
+local function pickSafeShelter(resident)
+	local rootPart = resident.model and resident.model:FindFirstChild('HumanoidRootPart');
+
+	if not rootPart then return nil end;
+
+	local occupancy = {};
+
+	for _, other in residents do
+		if other ~= resident and not other.dead and other.shelter then
+			occupancy[other.shelter] = (occupancy[other.shelter] or 0) + 1;
+		end;
+	end;
+
+	local best = nil;
+	local bestScore = math.huge;
+
+	for _, shelter in shelters do
+		if shelter ~= resident.shelter and not isShelterBreached(shelter) then
+			local score = flatDistance(rootPart.Position, shelter.frontPosition)
+				+ (occupancy[shelter] or 0) * configuration.shelterCrowdPenalty;
+
+			if shelter == resident.home then
+				score *= configuration.homeShelterBonus;
+			end;
+
+			if score < bestScore then
+				best = shelter;
+				bestScore = score;
+			end;
+		end;
+	end;
+
+	return best;
+end;
+
+local function seekShelter(resident, target)
 	task.spawn(clearDoorHold, resident);
 
 	resident.roamTarget = nil;
 	resident.exploring = false;
 	resident.retreating = true;
 
-	goHome(resident);
+	moveToShelter(resident, target);
 
 	resident.retreating = false;
-
-	local houseFloorY = resident.primary.Position.Y - resident.primary.Size.Y / 2;
+	resident.relocating = false;
 
 	while isStormActive() do
-		if not resident.primary:IsDescendantOf(workspace) then return end;
-
 		spawnNpc(resident);
-		roamInStructureFor(resident, resident.structure, houseFloorY, configuration.stormCheckInterval, resident.spawnPart.Position);
+
+		if not resident.shelter then
+			-- didn't make it inside, try once more instead of standing around
+			resident.retreating = true;
+
+			moveToShelter(resident, target);
+
+			resident.retreating = false;
+		end;
+
+		local shelter = resident.shelter or resident.home;
+
+		roamInStructureFor(resident, shelter.structure, shelter.floorY, configuration.stormCheckInterval, shelter.insidePosition);
+		task.wait();
 	end;
 end;
 
-local function startRetreat(resident)
+local function cancelThread(resident)
 	if resident.thread and coroutine.status(resident.thread) ~= 'dead' then
 		task.cancel(resident.thread);
 	end;
+end;
 
-	resident.thread = task.spawn(retreatHome, resident);
+local function startShelterSearch(resident, target)
+	resident.interrupted = true;
+	resident.relocating = true;
+
+	cancelThread(resident);
+
+	resident.thread = task.spawn(seekShelter, resident, target);
+end;
+
+-- caught outside when the storm arrives
+local function startRetreat(resident)
+	startShelterSearch(resident, pickSafeShelter(resident) or resident.home);
+end;
+
+-- the building they're in got breached by the wind
+local function startRelocate(resident)
+	local target = pickSafeShelter(resident);
+
+	if not target then
+		resident.relocateRetryAt = os.clock() + configuration.relocateRetryDelay;
+
+		return;
+	end;
+
+	startShelterSearch(resident, target);
+end;
+
+local function resumeRoutine(resident)
+	task.spawn(clearDoorHold, resident);
+
+	resident.roamTarget = nil;
+	resident.retreating = false;
+	resident.exploring = false;
+	resident.relocating = false;
+	resident.interrupted = false;
+
+	if not returnHome(resident) then return end;
+
+	runRoutine(resident);
+end;
+
+-- storm is over and it wasn't a wander-worthy one: go home and carry on as normal
+local function startResume(resident)
+	cancelThread(resident);
+
+	resident.thread = task.spawn(resumeRoutine, resident);
 end;
 
 local function collectBodyParts(model)
@@ -1551,9 +1879,7 @@ local function killResident(resident)
 	resident.outside = false;
 	resident.roamTarget = nil;
 
-	if resident.thread and coroutine.status(resident.thread) ~= 'dead' then
-		task.cancel(resident.thread);
-	end;
+	cancelThread(resident);
 
 	task.spawn(clearDoorHold, resident);
 	ragdollResident(resident);
@@ -1622,28 +1948,14 @@ local function exploreRuins(resident)
 
 	resident.roamTarget = nil;
 	resident.retreating = false;
+	resident.relocating = false;
 	resident.exploring = true;
 
 	local humanoid, rootPart = getParts(resident);
 
 	if not humanoid then return end;
 
-	if not resident.outside then
-		if resident.primary:IsDescendantOf(workspace) then
-			walkDirect(humanoid, rootPart, resident.spawnPart.Position);
-
-			humanoid, rootPart = getParts(resident);
-
-			if not humanoid or not rootPart then return end;
-
-			resident.swingDoor(1, 'out');
-			leaveBuilding(resident, humanoid, rootPart, resident.spots, function()
-				resident.swingDoor(0);
-			end);
-		else
-			resident.outside = true;
-		end;
-	end;
+	if resident.shelter and not exitShelter(resident) then return end;
 
 	while true do
 		humanoid, rootPart = getParts(resident);
@@ -1663,9 +1975,7 @@ local function exploreRuins(resident)
 end;
 
 local function startExplore(resident)
-	if resident.thread and coroutine.status(resident.thread) ~= 'dead' then
-		task.cancel(resident.thread);
-	end;
+	cancelThread(resident);
 
 	resident.thread = task.spawn(exploreRuins, resident);
 end;
@@ -1711,6 +2021,13 @@ local function watchForStorm()
 	while true do
 		local active = isStormActive();
 		local damage = configuration.stormDamagePerSecond * configuration.stormCheckInterval;
+		local now = os.clock();
+
+		if active then
+			for _, shelter in shelters do
+				shelter.breached = isShelterBreached(shelter);
+			end;
+		end;
 
 		for _, resident in residents do
 			if resident.dead then continue end;
@@ -1721,21 +2038,36 @@ local function watchForStorm()
 				if resident.stormHit and not resident.hold then
 					resident.stormHit = false;
 
-					startExplore(resident);
+					if shouldWander() then
+						-- Category 3+ : everyone heads out to look at what's left
+						startExplore(resident);
+					elseif resident.interrupted then
+						-- weaker storm: anyone who got displaced goes home and the normal routine continues
+						startResume(resident);
+					end;
 				end;
 			else
 				resident.stormHit = true;
 
-				if resident.outside and resident.model and not resident.sawStorm then
-					resident.sawStorm = true;
+				if resident.model then
+					local shelter = resident.shelter;
+					local sheltered = shelter ~= nil and not shelter.breached;
 
-					print(configuration.stormSeenMessage);
+					if resident.outside and not resident.sawStorm then
+						resident.sawStorm = true;
 
-					startRetreat(resident);
-				end;
+						print(configuration.stormSeenMessage);
 
-				if resident.outside and resident.model then
-					damageResident(resident, damage);
+						startRetreat(resident);
+					elseif shelter and shelter.breached and not resident.relocating and now >= resident.relocateRetryAt then
+						-- the building they're in has been torn open, find somewhere else
+						startRelocate(resident);
+					end;
+
+					-- outside, or inside a breached building, counts as exposed
+					if resident.outside or (shelter ~= nil and not sheltered) then
+						damageResident(resident, damage);
+					end;
 				end;
 			end;
 		end;
@@ -1798,7 +2130,7 @@ local function applyWind(deltaTime)
 	for _, resident in residents do
 		if resident.dead then
 			pushDeadResident(resident, deltaTime);
-		elseif resident.outside then
+		elseif resident.outside or (resident.shelter and resident.shelter.breached) then
 			pushLivingResident(resident, deltaTime);
 		end;
 	end;
@@ -1819,6 +2151,7 @@ local function clearResidents()
 
 	table.clear(residents);
 	table.clear(destinations);
+	table.clear(shelters);
 	table.clear(doorControllers);
 	refreshRaycastFilter();
 end;
@@ -1837,7 +2170,8 @@ local function setupDestinations(doors)
 				local frontPosition, insidePosition = getSidePositions(primary, structure);
 				local hingeSide = getHingeSide(door, primary, structure, doors);
 
-				table.insert(destinations, {
+				local destination = {
+					kind = 'public',
 					structure = structure,
 					door = door,
 					primary = primary,
@@ -1845,10 +2179,61 @@ local function setupDestinations(doors)
 					insidePosition = insidePosition,
 					hingeSide = hingeSide,
 					spots = getKnobSpots(primary, structure, hingeSide),
-				});
+					floorY = primary.Position.Y - primary.Size.Y / 2,
+					breached = false,
+					plane = {
+						Origin = primary.Position,
+						Inward = flatten(getInwardDirection(primary, structure)).Unit,
+						Margin = math.min(primary.Size.X, primary.Size.Z) / 2 + 1.5,
+					},
+				};
+
+				destination.controller = getDoorController(destination);
+
+				table.insert(destinations, destination);
+				table.insert(shelters, destination);
 			end;
 		end;
 	end;
+end;
+
+local function createResident(house, index, count, baseCFrame)
+	local widthAxis = getWidthAxis(house.primary);
+	local offset = (index - (count + 1) / 2) * configuration.spawnSpacing;
+	local spawnPart = createSpawnPart(baseCFrame + widthAxis * offset);
+
+	local resident = {
+		model = nil,
+		home = house,
+		shelter = house,
+		structure = house.structure,
+		primary = house.primary,
+		spawnPart = spawnPart,
+		thread = nil,
+		frontPosition = house.frontPosition,
+		spots = house.spots,
+		stopPosition = house.frontPosition,
+		axisDirection = spawnPart.CFrame.LookVector,
+		roamTarget = nil,
+		visited = {},
+		forgetAttempts = 0,
+		outside = false,
+		sawStorm = false,
+		retreating = false,
+		exploring = false,
+		relocating = false,
+		interrupted = false,
+		relocateRetryAt = 0,
+		stormHit = false,
+		recentHits = nil,
+		dead = false,
+		hold = nil,
+		openDoors = {},
+	};
+
+	table.insert(residents, resident);
+
+	resident.thread = task.spawn(runRoutine, resident);
 end;
 
 local function setupResidents(mapModel)
@@ -1856,43 +2241,42 @@ local function setupResidents(mapModel)
 
 	setupDestinations(doors);
 
+	local seenHouses = {};
+
 	for _, door in doors do
 		local primary = getDoorPrimary(door);
 		local structure = getDoorStructure(door);
 
 		if primary and structure then
-			if matchesPatterns(structure.Name, configuration.housePatterns) then
-				local spawnPart = createSpawnPart(primary, structure);
+			if matchesPatterns(structure.Name, configuration.housePatterns) and not seenHouses[structure] then
+				seenHouses[structure] = true;
+
 				local hingeSide = getHingeSide(door, primary, structure, doors);
+				local baseCFrame = getBehindCFrame(primary, structure);
 				local frontPosition = getSidePositions(primary, structure);
 
-				local resident = {
-					model = nil,
+				local house = {
+					kind = 'house',
 					structure = structure,
+					door = door,
 					primary = primary,
-					spawnPart = spawnPart,
-					swingDoor = createDoorSwing(door, primary, spawnPart.Position, hingeSide),
-					thread = nil,
 					frontPosition = frontPosition,
+					insidePosition = baseCFrame.Position,
+					hingeSide = hingeSide,
 					spots = getKnobSpots(primary, structure, hingeSide),
-					stopPosition = frontPosition,
-					axisDirection = spawnPart.CFrame.LookVector,
-					roamTarget = nil,
-					visited = {},
-					forgetAttempts = 0,
-					outside = false,
-					sawStorm = false,
-					retreating = false,
-					exploring = false,
-					stormHit = false,
-					recentHits = nil,
-					dead = false,
-					hold = nil,
+					floorY = primary.Position.Y - primary.Size.Y / 2,
+					breached = false,
 				};
 
-				table.insert(residents, resident);
+				house.controller = getDoorController(house);
 
-				resident.thread = task.spawn(runRoutine, resident);
+				table.insert(shelters, house);
+
+				local count = random:NextInteger(configuration.residentsPerHouse.Min, configuration.residentsPerHouse.Max);
+
+				for index = 1, count do
+					createResident(house, index, count, baseCFrame);
+				end;
 			end;
 		else
 			warn('Resident Handler: no primary part found for door ' .. door:GetFullName());
