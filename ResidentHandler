@@ -2052,6 +2052,11 @@ local function killResident(resident)
 	if resident.dead then return end;
 
 	resident.dead = true;
+
+	if resident.model and resident.model.Parent then
+		resident.model:SetAttribute("Dead", true);
+	end;
+
 	resident.outside = false;
 	resident.roamTarget = nil;
 	
