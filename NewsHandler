@@ -30,20 +30,21 @@ local configuration = {
 local newsTable = {
 	{
 		Title = 'Welcome to WINDHAVOC!',
-		Description = [[Hello, player! Welcome to WINDHAVOC, a destruction sandbox for people who LOVE chaos! Watch storms form in real time above the city, then witness buildings collapse, shatter, and scatter debris with their own sounds.
+		Description = [[I'm SO excited to finally say this: my game, WINDHAVOC, is officially releasing!
 
-WINDHAVOC is now in PUBLIC BETA! Everyone can play while development continues, so expect new features, improvements, and occasional bugs along the way.
+If you've ever wanted to unleash a hurricane on a city just to see what happens, this one's for you. It's a destruction sandbox that plays in 2D with a 3D city. You pick your storm, hit Spawn Typhoon, and watch the chaos unfold! Roofs rip off, walls give way, power lines go down and debris flies EVERYWHERE. It never gets old (trust me, I've tested it a LOT).
 
-Earn Destruction Points by destroying maps and spend them in the shop to unlock new destruction packs, upgrade your disasters, and purchase bigger maps. From quiet neighborhoods to sprawling cities, there's always something new to destroy!
+And the town has RESIDENTS now! They come out of their houses, walk to where they're headed, pop inside, and when they're done, they head back out, walk home and go back in. The maps feel so much more alive (which makes that incoming storm feel even MORE dramatic).
 
-Don't like a purchase? The refund system gives you back 90% of its original price, letting you experiment with different disasters and upgrades.
+You start out with the free Typhoon Pack, so you can throw anything from a Tropical Depression to a Category 2 at The Hamlet right away. All that wreckage earns you Destruction Points, which you can spend on Category 3, 4 and even 5 hurricanes, plus bigger maps all the way up to The City. And if you regret buying something, you can refund it for 90% of the price!
 
-Although WINDHAVOC focuses on hurricane damage simulation, it also features other wind disasters, each with unique behaviors and destruction capabilities. Whether you enjoy watching powerful storms tear through cities or experimenting with different disasters, there's plenty to discover.
+I'm not stopping here either. I've got more planned, including the Squall Pack and even BIGGER maps.
 
-Thank you for playing WINDHAVOC during its Public Beta! Your feedback helps shape the game's future. Happy destroying!]],
+Thank you so much for checking it out. I can't wait to see what you destroy. Go cause some havoc!]],
+
 		Image = 'rbxassetid://106791117021697',
 		ImageCaption = 'The aftermath of The Hamlet after a Category 2 Hurricane.',
-		Publish = '2026-12-05',
+		Publish = '2026-12-18',
 		Author = 'Sj0ppiedep0ppie',
 	},
 };
