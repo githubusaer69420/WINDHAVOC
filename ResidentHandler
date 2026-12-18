@@ -143,6 +143,38 @@ local configuration = {
 
 local random = Random.new();
 local hatsFolder = replicatedStorage:FindFirstChild(configuration.hatsFolderName);
+local firstNames = {
+	'Maria', 'Jose', 'Ana', 'Juan', 'Sofia', 'Miguel', 'Elena', 'Carlos', 'Luz', 'Rafael',
+	'Teresa', 'Antonio', 'Carmen', 'Diego', 'Isabel', 'Ramon', 'Lourdes', 'Eduardo', 'Rosa', 'Mateo',
+	'Bianca', 'Paolo', 'Nina', 'Gabriel', 'Clara', 'Andres', 'Marites', 'Ben', 'Lea', 'Noel',
+};
+
+local lastNames = {
+	'Santos', 'Reyes', 'Cruz', 'Bautista', 'Garcia', 'Mendoza', 'Torres', 'Flores', 'Ramos', 'Aquino',
+	'Villanueva', 'Castillo', 'Navarro', 'Delgado', 'Domingo', 'Lacson', 'Rivas', 'Barros', 'Salazar', 'Park',
+	'Lim', 'Tan', 'Hale', 'Okafor', 'Quinn', 'Alvarez', 'Pascual', 'Soriano', 'Dizon', 'Ocampo',
+};
+
+local usedNames = {};
+
+local function generateName()
+	for _ = 1, 50 do
+		local name = firstNames[random:NextInteger(1, #firstNames)] .. ' ' .. lastNames[random:NextInteger(1, #lastNames)];
+
+		if not usedNames[name] then
+			usedNames[name] = true;
+
+			return name;
+		end;
+	end;
+
+	-- every combination tried was taken, so make one unique
+	local fallback = firstNames[random:NextInteger(1, #firstNames)] .. ' ' .. lastNames[random:NextInteger(1, #lastNames)] .. ' ' .. random:NextInteger(2, 99);
+
+	usedNames[fallback] = true;
+
+	return fallback;
+end;
 
 local costume = {
 	['Shirts'] = {
@@ -198,6 +230,15 @@ local function refreshRaycastFilter()
 	end;
 
 	sharedRaycastParams.FilterDescendantsInstances = ignoreList;
+end;
+
+-- value is a structure name, 'Home', 'Ruins', or nil (no destination)
+local function setDestination(resident, value)
+	resident.destinationName = value;
+
+	if resident.model and resident.model.Parent then
+		resident.model:SetAttribute('Destination', value);
+	end;
 end;
 
 local function stabilizeNpcHumanoid(model)
@@ -790,6 +831,8 @@ local function spawnNpc(resident)
 	model.Parent = getFolder(configuration.residentFolderName);
 
 	resident.model = model;
+	model:SetAttribute('ResidentName', resident.name);
+	model:SetAttribute('Destination', resident.destinationName);
 	resident.outside = false;
 	resident.shelter = resident.home;
 	hookDebrisDamage(resident);
@@ -1521,6 +1564,7 @@ local function visitDestination(resident, destination)
 	local humanoid, rootPart = getParts(resident);
 
 	if not humanoid then return end;
+	setDestination(resident, destination.structure.Name);
 
 	local controller = getDoorController(destination);
 	local hold = {
@@ -1574,13 +1618,16 @@ local function visitDestination(resident, destination)
 	end);
 	controller.passing = false;
 	hold.passing = false;
-
+	
+	setDestination(resident, nil);
 	walkBackToStop(resident, humanoid, rootPart, destination.spots.doorway);
 
 	resident.hold = nil;
 end;
 
 local function goHome(resident)
+	setDestination(resident, 'Home');
+
 	local humanoid, rootPart = getParts(resident);
 
 	if humanoid then
@@ -1599,6 +1646,8 @@ local function goHome(resident)
 	end;
 
 	resident.outside = false;
+
+	setDestination(resident, nil);
 end;
 
 -- gets the resident back to their own house from wherever they are (another shelter, the street, ruins)
@@ -1619,6 +1668,8 @@ end;
 -- walks the resident into a different building (used when their shelter is breached or they get caught outside)
 local function moveToShelter(resident, target)
 	if resident.shelter == target then return end;
+
+	setDestination(resident, target == resident.home and 'Home' or target.structure.Name);
 
 	if resident.shelter and not exitShelter(resident) then return end;
 
@@ -1644,8 +1695,9 @@ local function moveToShelter(resident, target)
 
 	task.wait(configuration.doorCloseDelay);
 	closeDoorFor(resident, controller);
-end;
 
+	setDestination(resident, nil);
+end;
 local function runOuting(resident)
 	while true do
 		local options = getOptions(resident);
@@ -1995,7 +2047,9 @@ local function killResident(resident)
 	resident.dead = true;
 	resident.outside = false;
 	resident.roamTarget = nil;
-
+	
+	setDestination(resident, nil);
+	
 	stopScream(resident);
 	cancelThread(resident);
 
@@ -2397,6 +2451,8 @@ local function exploreRuins(resident)
 	resident.retreating = false;
 	resident.relocating = false;
 	resident.exploring = true;
+	
+	setDestination(resident, 'Ruins');
 
 	local humanoid, rootPart = getParts(resident);
 
@@ -2627,6 +2683,7 @@ local function clearResidents()
 	table.clear(destinations);
 	table.clear(shelters);
 	table.clear(doorControllers);
+	table.clear(usedNames);
 	refreshRaycastFilter();
 end;
 
@@ -2702,6 +2759,8 @@ local function createResident(house, index, count, baseCFrame)
 		dead = false,
 		hold = nil,
 		openDoors = {},
+		name = generateName(),
+		destinationName = nil,
 	};
 
 	table.insert(residents, resident);
