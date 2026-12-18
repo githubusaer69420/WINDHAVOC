@@ -207,7 +207,7 @@ local function refreshStats()
 	statsHealthReal.Text = status;
 	headingToReal.Text = getDestinationText(selectedResident);
 	local thought = selectedResident:GetAttribute("Thought");
-	thoughtLabel.Text = (typeof(thought) == "string" and thought ~= "") and thought or "...";
+	thoughtLabel.Text = (typeof(thought) == "string" and thought ~= "") and '"' .. thought .. '"' or '"..."';
 end;
 
 local function stripScripts(instance)
@@ -564,13 +564,28 @@ showTab("Statistics");
 
 task.spawn(function()
 	while true do
-		task.wait(REFRESH_RATE);
+		task.wait(REFRESH_RATE)
+
 		if selectedResident then
 			if not selectedResident.Parent then
-				deselectResident();
+				deselectResident()
 			else
-				refreshStats();
-			end;
-		end;
-	end;
-end);
+				local root = selectedResident:FindFirstChild("HumanoidRootPart")
+					or selectedResident.PrimaryPart
+
+				if not root then
+					deselectResident()
+				else
+					local minX, maxX = getMapBoundsX()
+					local residentX = root.Position.X
+
+					if residentX < minX or residentX > maxX then
+						deselectResident()
+					else
+						refreshStats()
+					end
+				end
+			end
+		end
+	end
+end)
