@@ -2048,26 +2048,171 @@ local function stopScream(resident)
 	end;
 end;
 
-local function killResident(resident)
-	if resident.dead then return end;
 
-	resident.dead = true;
+--// RESIDENT BODY DAMAGE TRACKING
+
+local damageLimbs = {
+	Head = "head",
+	Torso = "torso",
+	LeftArm = "left arm",
+	RightArm = "right arm",
+	LeftLeg = "left leg",
+	RightLeg = "right leg",
+}
+
+local function getInjuryHistory(model)
+	local history = model:FindFirstChild("InjuryHistory")
+
+	if not history then
+		history = Instance.new("Folder")
+		history.Name = "InjuryHistory"
+		history.Parent = model
+	end
+
+	return history
+end
+
+local function recordInjury(resident, status, limb, reason)
+	local model = resident.model
+
+	if not model or not model.Parent then return end
+	if status == "Normal" then return end
+
+	local history = getInjuryHistory(model)
+
+	resident.injurySequence = (resident.injurySequence or 0) + 1
+
+	local entry = Instance.new("StringValue")
+	entry.Name = string.format("Entry_%04d", resident.injurySequence)
+
+	if status == "Died" then
+		entry.Value = "Died due to " .. reason
+	else
+		entry.Value = status .. " " .. limb .. " due to " .. reason
+	end
+
+	entry:SetAttribute("Status", status)
+	entry:SetAttribute("Order", resident.injurySequence)
+
+	entry.Parent = history
+end
+
+local function setLimbCondition(
+	resident,
+	limbName,
+	status,
+	health,
+	historyStatus,
+	reason
+)
+	local model = resident.model
+
+	if not model or not model.Parent then return end
+
+	local attributePrefix = limbName
+
+	local currentHealth = model:GetAttribute(attributePrefix .. "Health")
+
+	if typeof(currentHealth) ~= "number" then
+		currentHealth = 100
+	end
+
+	health = math.clamp(math.min(currentHealth, health), 0, 100)
+
+	model:SetAttribute(attributePrefix .. "Health", health)
+	model:SetAttribute(attributePrefix .. "Status", status)
+
+	if historyStatus and reason then
+		recordInjury(
+			resident,
+			historyStatus,
+			damageLimbs[limbName] or limbName,
+			reason
+		)
+	end
+end
+
+local function initializeDamageTracking(resident)
+	local model = resident.model
+
+	if not model then return end
+
+	resident.injurySequence = 0
+
+	local history = getInjuryHistory(model)
+
+	for _, entry in ipairs(history:GetChildren()) do
+		if entry:IsA("StringValue") then
+			resident.injurySequence += 1
+		end
+	end
+
+	for limbName in pairs(damageLimbs) do
+		if model:GetAttribute(limbName .. "Status") == nil then
+			model:SetAttribute(limbName .. "Status", "Normal")
+		end
+
+		if model:GetAttribute(limbName .. "Health") == nil then
+			model:SetAttribute(limbName .. "Health", 100)
+		end
+	end
+
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+
+	local function updateTotalHealth()
+		if not model.Parent then return end
+
+		local health = 0
+
+		if humanoid and humanoid.MaxHealth > 0 then
+			health = humanoid.Health / humanoid.MaxHealth * 100
+		end
+
+		if resident.dead or model:GetAttribute("Dead") then
+			health = 0
+		end
+
+		model:SetAttribute(
+			"TotalBodyHealth",
+			math.clamp(health, 0, 100)
+		)
+	end
+
+	if humanoid then
+		resident.healthConnection =
+			humanoid.HealthChanged:Connect(updateTotalHealth)
+	end
+
+	updateTotalHealth()
+end
+
+
+local function killResident(resident, reason)
+	if resident.dead then return end
+
+	reason = reason or "unknown causes"
 
 	if resident.model and resident.model.Parent then
-		resident.model:SetAttribute("Dead", true);
-	end;
+		recordInjury(resident, "Died", nil, reason)
 
-	resident.outside = false;
-	resident.roamTarget = nil;
-	
-	setDestination(resident, nil);
-	
-	stopScream(resident);
-	cancelThread(resident);
+		resident.model:SetAttribute("DeathReason", reason)
+		resident.model:SetAttribute("TotalBodyHealth", 0)
+		resident.model:SetAttribute("Dead", true)
+	end
 
-	task.spawn(clearDoorHold, resident);
-	ragdollResident(resident);
-end;
+	resident.dead = true
+	resident.outside = false
+	resident.roamTarget = nil
+
+	setDestination(resident, nil)
+
+	stopScream(resident)
+	cancelThread(resident)
+
+	task.spawn(clearDoorHold, resident)
+	ragdollResident(resident)
+end
+
 
 local function playSound(category, position)
 	return SoundModule.PlaySoundAtPosition(category, position, configuration.soundGroupName);
@@ -2116,7 +2261,7 @@ local function startBleeding(resident)
 				local newHealth = humanoid.Health - rate * configuration.bleedInterval;
 
 				if newHealth <= 0 then
-					killResident(resident);
+					killResident(resident, "blood loss from injuries")
 
 					break;
 				end;
@@ -2157,9 +2302,17 @@ local function detachLimb(resident, limbName, impactVelocity)
 			limb.Massless = false;
 			limb.AssemblyLinearVelocity = impactVelocity * 0.5;
 
-			resident.detached[limbName] = true;
-			resident.broken[limbName] = true;
+			resident.detached[limbName] = true
+			resident.broken[limbName] = true
 
+			setLimbCondition(
+				resident,
+				limbName,
+				"Detached",
+				0,
+				"Detached",
+				"severe debris impact"
+			)
 			return true;
 		end;
 	end;
@@ -2236,52 +2389,91 @@ local function knockDown(resident, impactVelocity)
 	end);
 end;
 
+
 local function handleSevereHit(resident, bodyPartName, hit)
-	local model = resident.model;
-	local rootPart = model and model:FindFirstChild('HumanoidRootPart');
+	local model = resident.model
+	local rootPart = model and model:FindFirstChild("HumanoidRootPart")
 
-	if not rootPart then return end;
+	if not rootPart then return end
 
-	local position = rootPart.Position;
+	local position = rootPart.Position
 
-	if bodyPartName == 'Head' then
-		playSound(configuration.boneCrackSoundCategory, position);
-		playScream(resident, position);
-		killResident(resident);
+	if bodyPartName == "Head" then
+		setLimbCondition(
+			resident,
+			"Head",
+			"Broken",
+			0,
+			"Fractured",
+			"severe debris impact"
+		)
 
-		return;
-	end;
+		playSound(configuration.boneCrackSoundCategory, position)
+		playScream(resident, position)
 
-	if resident.downed or os.clock() < resident.hitImmuneUntil then return end;
+		killResident(resident, "a severe head impact")
 
-	playSound(configuration.boneCrackSoundCategory, position);
-	playScream(resident, position);
+		return
+	end
+
+	if resident.downed or os.clock() < resident.hitImmuneUntil then
+		return
+	end
+
+	playSound(configuration.boneCrackSoundCategory, position)
+	playScream(resident, position)
 
 	if limbMotorNames[bodyPartName] then
-		resident.broken[bodyPartName] = true;
+		resident.broken[bodyPartName] = true
 
-		local momentum = hit.AssemblyMass * hit.AssemblyLinearVelocity.Magnitude;
+		setLimbCondition(
+			resident,
+			bodyPartName,
+			"Broken",
+			30,
+			"Fractured",
+			"severe debris impact"
+		)
+
+		local momentum =
+			hit.AssemblyMass * hit.AssemblyLinearVelocity.Magnitude
 
 		if momentum >= configuration.detachMinMomentum then
-			if detachLimb(resident, bodyPartName, hit.AssemblyLinearVelocity) then
-				startBleeding(resident);
-			end;
-		end;
+			if detachLimb(
+				resident,
+				bodyPartName,
+				hit.AssemblyLinearVelocity
+				) then
+				startBleeding(resident)
+			end
+		end
 
 		if resident.broken.LeftLeg and resident.broken.RightLeg then
-			killResident(resident);
+			killResident(
+				resident,
+				"severe injuries to both legs"
+			)
 
-			return;
-		end;
+			return
+		end
 	else
-		resident.torsoBleed = true;
+		resident.torsoBleed = true
 
-		task.spawn(clearDoorHold, resident);
-		startBleeding(resident);
-	end;
+		setLimbCondition(
+			resident,
+			"Torso",
+			"Injured",
+			40,
+			"Injured",
+			"severe debris impact"
+		)
 
-	knockDown(resident, hit.AssemblyLinearVelocity);
-end;
+		task.spawn(clearDoorHold, resident)
+		startBleeding(resident)
+	end
+
+	knockDown(resident, hit.AssemblyLinearVelocity)
+end
 
 local function handleGlassHit(resident, bodyPart, shard)
 	if resident.stuckShards >= configuration.maxStuckShards then return end;
@@ -2316,6 +2508,20 @@ local function handleGlassHit(resident, bodyPart, shard)
 	shard:Destroy();
 
 	resident.stuckShards += 1;
+	
+	local limbName = getBodyPartName(model, bodyPart)
+
+	local currentHealth =
+		model:GetAttribute(limbName .. "Health") or 100
+
+	setLimbCondition(
+		resident,
+		limbName,
+		"Injured",
+		currentHealth - 15,
+		"Injured",
+		"flying glass"
+	)
 
 	startBleeding(resident);
 
@@ -2389,7 +2595,31 @@ local function electrocuteResident(resident, touchedPart)
 
 	resident.electrocuting = true;
 	pausedHumanoids[humanoid] = true;
+	
+	local touchedLimb = getBodyPartName(model, touchedPart)
 
+	if configuration.electrocuteBlackenWholeBody then
+		for limbName in pairs(damageLimbs) do
+			setLimbCondition(
+				resident,
+				limbName,
+				"Electrocuted",
+				0,
+				"Electrocuted",
+				"electrical contact"
+			)
+		end
+	else
+		setLimbCondition(
+			resident,
+			touchedLimb,
+			"Electrocuted",
+			0,
+			"Electrocuted",
+			"electrical contact"
+		)
+	end
+	
 	humanoid:MoveTo(rootPart.Position);
 
 	playSound(configuration.electrocuteSoundCategory, rootPart.Position);
@@ -2408,7 +2638,7 @@ local function electrocuteResident(resident, touchedPart)
 	end);
 
 	task.delay(configuration.electrocuteDeathDelay, function()
-		killResident(resident);
+		killResident(resident, "electrocution")
 	end);
 end;
 
@@ -2496,7 +2726,9 @@ local function startExplore(resident)
 end;
 
 hookDebrisDamage = function(resident)
-	local model = resident.model;
+	local model = resident.model
+
+	initializeDamageTracking(resident)
 
 	resident.recentHits = setmetatable({}, {__mode = 'k'});
 	resident.stuckShards = 0;
