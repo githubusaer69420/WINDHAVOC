@@ -1,210 +1,494 @@
-local players = game:GetService('Players');
-local replicatedStorage = game:GetService('ReplicatedStorage');
-local userInputService = game:GetService('UserInputService');
-local tweenService = game:GetService('TweenService');
-local runService = game:GetService('RunService');
+local Players = game:GetService("Players");
+local TweenService = game:GetService("TweenService");
+local UserInputService = game:GetService("UserInputService");
+local CollectionService = game:GetService("CollectionService");
+local RunService = game:GetService("RunService");
 
-local player = players.LocalPlayer;
+local player = Players.LocalPlayer;
+local mouse = player:GetMouse();
 
-local cameraPart = workspace:WaitForChild('CameraPart');
-local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
+local RESIDENT_TAG = "Resident";
+local DOUBLE_CLICK_TIME = 0.4;
+local REFRESH_RATE = 0.2;
 
-local configuration = {
-	residentFolderName = 'Residents',
-	rayDistance = 1000,
-	exitKey = Enum.KeyCode.F,
-	zoomFieldOfView = 25,
-	zoomInDuration = 0.8,
-	zoomInEasingStyle = Enum.EasingStyle.Quint,
-	zoomInEasingDirection = Enum.EasingDirection.Out,
-	zoomOutDuration = 0.8,
-	zoomOutEasingStyle = Enum.EasingStyle.Quad,
-	zoomOutEasingDirection = Enum.EasingDirection.InOut,
-	followResponse = 8,
-	focusHeightOffset = 1.5,
-	bindName = 'WindhavocResidentFocus',
-	reportAttributeName = 'ReportActive',
+local gui = script.Parent;
+local infoFrame = gui.PlayFrame:WaitForChild("ResidentInfoFrame");
+local statisticsFrame = infoFrame:WaitForChild("StatisticsFrame");
+local damagesFrame = infoFrame:WaitForChild("DamagesFrame");
+local statisticsButton = infoFrame:WaitForChild("Statistics");
+local damagesButton = infoFrame:WaitForChild("Damages");
+local returnButton = infoFrame:WaitForChild("ReturnButton");
+local residentNameLabel = statisticsFrame:WaitForChild("ResidentName");
+local healthStatusLabel = statisticsFrame:WaitForChild("HealthStatus");
+
+local viewportFrame = statisticsFrame:WaitForChild("ViewportFrame");
+local worldModel = viewportFrame:WaitForChild("WorldModel");
+local viewportCamera = viewportFrame.CurrentCamera or viewportFrame:FindFirstChildOfClass("Camera");
+if not viewportCamera then
+	viewportCamera = Instance.new("Camera");
+	viewportCamera.Name = "Camera";
+	viewportCamera.Parent = viewportFrame;
+end;
+viewportFrame.CurrentCamera = viewportCamera;
+local r6Rig = worldModel;
+local r6Humanoid = r6Rig:WaitForChild("Humanoid");
+
+local function anchorRig()
+	local root = r6Rig:FindFirstChild("HumanoidRootPart");
+	for _, part in ipairs(r6Rig:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Anchored = part == root;
+		end;
+	end;
+	if root then
+		root.Anchored = true;
+	end;
+end;
+
+r6Humanoid.EvaluateStateMachine = false;
+r6Humanoid.PlatformStand = true;
+r6Rig:PivotTo(CFrame.new(0, 5, 0));
+anchorRig();
+
+local statsFrame = statisticsFrame:WaitForChild("StatsFrame");
+local headingTo = statsFrame:WaitForChild("HeadingTo");
+local headingToReal = headingTo:WaitForChild("Real");
+local statsHealthStatus = statsFrame:WaitForChild("HealthStatus");
+local statsHealthReal = statsHealthStatus:WaitForChild("Real");
+local thoughtLabel = statisticsFrame:WaitForChild("ThoughtFrame"):WaitForChild("Thought");
+
+local shownPosition = infoFrame.Position;
+local hiddenPosition = UDim2.new(1.5, 0, shownPosition.Y.Scale, shownPosition.Y.Offset);
+local tweenInfo = TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
+
+local statusColors = {
+	Healthy = Color3.fromRGB(255, 255, 255),
+	Injured = Color3.fromRGB(255, 255, 0),
+	Deceased = Color3.fromRGB(255, 0, 0),
 };
 
-local focused = false;
-local transitioning = false;
-local targetModel = nil;
-local originalCFrame = nil;
-local originalFieldOfView = nil;
-local activeTweens = {};
+local selectedColor = Color3.fromRGB(79, 179, 255);
 
-local function getResidentModel(instance, residentFolder)
-	local current = instance;
+local selectedResident = nil;
+local lastClickedResident = nil;
+local lastClickTime = 0;
+local appearanceToken = 0;
+local currentTween = nil;
 
-	while current and current.Parent ~= residentFolder do
-		current = current.Parent;
+infoFrame.Position = hiddenPosition;
+infoFrame.Visible = true;
+
+local function getClickable(button)
+	if button:IsA("GuiButton") then
+		return button;
 	end;
+	return button:FindFirstChildWhichIsA("GuiButton", true);
+end;
 
-	if current and current:IsA('Model') then
-		return current;
+local function getTextObject(button)
+	if button:IsA("TextButton") or button:IsA("TextLabel") then
+		return button;
 	end;
-
-	return nil;
+	return button:FindFirstChildWhichIsA("TextLabel", true) or button:FindFirstChildWhichIsA("TextButton", true);
 end;
 
-local function getResidentAt(screenPosition)
-	local camera = workspace.CurrentCamera;
-	local residentFolder = workspace:FindFirstChild(configuration.residentFolderName);
-
-	if not camera or not residentFolder then return nil end;
-
-	local ray = camera:ScreenPointToRay(screenPosition.X, screenPosition.Y);
-
-	local params = RaycastParams.new();
-
-	params.FilterType = Enum.RaycastFilterType.Include;
-	params.FilterDescendantsInstances = {residentFolder};
-
-	local result = workspace:Raycast(ray.Origin, ray.Direction * configuration.rayDistance, params);
-
-	if not result then return nil end;
-
-	return getResidentModel(result.Instance, residentFolder);
+local function captureStyle(button)
+	local textObject = getTextObject(button);
+	local stroke = button:FindFirstChildOfClass("UIStroke");
+	return {
+		BackgroundColor3 = button.BackgroundColor3,
+		BackgroundTransparency = button.BackgroundTransparency,
+		TextColor3 = textObject and textObject.TextColor3 or nil,
+		StrokeEnabled = stroke and stroke.Enabled or false,
+	};
 end;
 
-local function getFocusCFrame(position)
-	local origin = Vector3.new(position.X, originalCFrame.Position.Y, originalCFrame.Position.Z);
+local tabs = {
+	Statistics = {
+		Button = statisticsButton,
+		Frame = statisticsFrame,
+		Default = captureStyle(statisticsButton),
+	},
+	Damages = {
+		Button = damagesButton,
+		Frame = damagesFrame,
+		Default = captureStyle(damagesButton),
+	},
+};
 
-	return CFrame.lookAt(origin, position + Vector3.new(0, configuration.focusHeightOffset, 0));
-end;
-
-local function cancelTweens()
-	for _, tween in activeTweens do
-		tween:Cancel();
-	end;
-
-	activeTweens = {};
-end;
-
-local function playTweens(duration, easingStyle, easingDirection, cameraGoal, fieldOfViewGoal)
-	cancelTweens();
-
-	local camera = workspace.CurrentCamera;
-	local info = TweenInfo.new(duration, easingStyle, easingDirection);
-
-	local cameraPartTween = tweenService:Create(cameraPart, info, {
-		CFrame = cameraGoal,
-	});
-
-	local fieldOfViewTween = tweenService:Create(camera, info, {
-		FieldOfView = fieldOfViewGoal,
-	});
-
-	activeTweens = {cameraPartTween, fieldOfViewTween};
-
-	cameraPartTween:Play();
-	fieldOfViewTween:Play();
-
-	return cameraPartTween;
-end;
-
-local function stopFollowing()
-	pcall(function()
-		runService:UnbindFromRenderStep(configuration.bindName);
-	end);
-end;
-
-local function exitFocus()
-	if not focused or transitioning then return end;
-
-	transitioning = true;
-
-	stopFollowing();
-
-	local zoomOut = playTweens(
-		configuration.zoomOutDuration,
-		configuration.zoomOutEasingStyle,
-		configuration.zoomOutEasingDirection,
-		originalCFrame,
-		originalFieldOfView
-	);
-
-	zoomOut.Completed:Once(function(playbackState)
-		if playbackState ~= Enum.PlaybackState.Completed then return end;
-
-		focused = false;
-		transitioning = false;
-		targetModel = nil;
-
-		cameraControlEvent:Fire(true);
-	end);
-end;
-
-local function startFollowing()
-	runService:BindToRenderStep(configuration.bindName, Enum.RenderPriority.Camera.Value, function(deltaTime)
-		local root = targetModel and targetModel.Parent and targetModel:FindFirstChild('HumanoidRootPart');
-
-		if not root then
-			stopFollowing();
-
-			task.defer(exitFocus);
-
-			return;
+local function applyButtonStyle(button, selected, default)
+	local textObject = getTextObject(button);
+	local stroke = button:FindFirstChildOfClass("UIStroke");
+	if selected then
+		button.BackgroundColor3 = selectedColor;
+		button.BackgroundTransparency = 0;
+		if textObject then
+			textObject.TextColor3 = Color3.fromRGB(0, 0, 0);
 		end;
-
-		local alpha = 1 - math.exp(-configuration.followResponse * deltaTime);
-
-		cameraPart.CFrame = cameraPart.CFrame:Lerp(getFocusCFrame(root.Position), alpha);
-	end);
+		if stroke then
+			stroke.Enabled = true;
+		end;
+	else
+		button.BackgroundColor3 = default.BackgroundColor3;
+		button.BackgroundTransparency = default.BackgroundTransparency;
+		if textObject and default.TextColor3 then
+			textObject.TextColor3 = default.TextColor3;
+		end;
+		if stroke then
+			stroke.Enabled = default.StrokeEnabled;
+		end;
+	end;
 end;
 
-local function enterFocus(model)
-	if focused or transitioning then return end;
-
-	local root = model:FindFirstChild('HumanoidRootPart');
-	local camera = workspace.CurrentCamera;
-
-	if not root or not camera then return end;
-
-	focused = true;
-	transitioning = true;
-	targetModel = model;
-	originalCFrame = cameraPart.CFrame;
-	originalFieldOfView = camera.FieldOfView;
-
-	cameraControlEvent:Fire(false);
-
-	local zoomIn = playTweens(
-		configuration.zoomInDuration,
-		configuration.zoomInEasingStyle,
-		configuration.zoomInEasingDirection,
-		getFocusCFrame(root.Position),
-		configuration.zoomFieldOfView
-	);
-
-	zoomIn.Completed:Once(function(playbackState)
-		if playbackState ~= Enum.PlaybackState.Completed then return end;
-
-		transitioning = false;
-
-		startFollowing();
-	end);
+local function showTab(tabName)
+	for name, tab in pairs(tabs) do
+		local isSelected = name == tabName;
+		tab.Frame.Visible = isSelected;
+		applyButtonStyle(tab.Button, isSelected, tab.Default);
+	end;
 end;
 
-userInputService.InputBegan:Connect(function(input, processed)
-	if input.KeyCode == configuration.exitKey then
-		exitFocus();
+local function formatBuildingName(name)
+	local baseName = name:gsub("_%d+$", ""):gsub("%d+$", "");
+	baseName = baseName:gsub("(%l)(%u)", "%1 %2"):gsub("_", " "):lower();
+	if baseName == "" then
+		return "Somewhere";
+	end;
+	local article = baseName:match("^[aeiou]") and "An" or "A";
+	return article .. " " .. baseName;
+end;
 
+local function getHumanoid(resident)
+	return resident and resident:FindFirstChildOfClass("Humanoid");
+end;
+
+local function getHealthStatus(resident)
+	local humanoid = getHumanoid(resident);
+	if not humanoid or humanoid.Health <= 0 or resident:GetAttribute("Dead") then
+		return "Deceased";
+	end;
+	if humanoid.Health < humanoid.MaxHealth then
+		return "Injured";
+	end;
+	return "Healthy";
+end;
+
+local function getDestinationText(resident)
+	local destination = resident:GetAttribute("Destination");
+	local destinationObject = resident:FindFirstChild("Destination");
+	if destinationObject and destinationObject:IsA("ObjectValue") and destinationObject.Value then
+		return formatBuildingName(destinationObject.Value.Name);
+	end;
+	if typeof(destination) == "string" and destination ~= "" then
+		return formatBuildingName(destination);
+	end;
+	return "Nowhere in particular";
+end;
+
+local function refreshStats()
+	if not selectedResident then
+		return;
+	end;
+	local status = getHealthStatus(selectedResident);
+	healthStatusLabel.Text = status;
+	healthStatusLabel.TextColor3 = statusColors[status];
+	statsHealthReal.Text = status;
+	headingToReal.Text = getDestinationText(selectedResident);
+	local thought = selectedResident:GetAttribute("Thought");
+	thoughtLabel.Text = (typeof(thought) == "string" and thought ~= "") and thought or "...";
+end;
+
+local function stripScripts(instance)
+	for _, descendant in ipairs(instance:GetDescendants()) do
+		if descendant:IsA("BaseScript") then
+			descendant:Destroy();
+		end;
+	end;
+end;
+
+local function attachAccessory(accessory)
+	local handle = accessory:FindFirstChild("Handle");
+	if not handle then
+		accessory:Destroy();
 		return;
 	end;
 
-	if processed then return end;
-	if focused or transitioning then return end;
-	if player:GetAttribute(configuration.reportAttributeName) == true then return end;
+	for _, descendant in ipairs(accessory:GetDescendants()) do
+		if descendant:IsA("Weld") or descendant:IsA("WeldConstraint") or descendant:IsA("Motor6D") then
+			descendant:Destroy();
+		end;
+	end;
 
-	local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1;
-	local isTouch = input.UserInputType == Enum.UserInputType.Touch;
+	handle.Anchored = false;
+	handle.CanCollide = false;
+	handle.CanTouch = false;
+	handle.CanQuery = false;
+	handle.Massless = true;
 
-	if not isMouse and not isTouch then return end;
+	local handleAttachment = handle:FindFirstChildOfClass("Attachment");
+	local rigAttachment = nil;
+	if handleAttachment then
+		for _, descendant in ipairs(r6Rig:GetDescendants()) do
+			if descendant:IsA("Attachment") and descendant.Name == handleAttachment.Name and not descendant:IsDescendantOf(accessory) then
+				rigAttachment = descendant;
+				break;
+			end;
+		end;
+	end;
 
-	local resident = getResidentAt(Vector2.new(input.Position.X, input.Position.Y));
+	local head = r6Rig:FindFirstChild("Head");
+	if not rigAttachment and head then
+		rigAttachment = head:FindFirstChild("HatAttachment");
+	end;
 
-	if resident then
-		enterFocus(resident);
+	if not rigAttachment then
+		accessory:Destroy();
+		return;
+	end;
+
+	accessory.Parent = r6Rig;
+
+	local weld = Instance.new("Weld");
+	weld.Name = "AccessoryWeld";
+	weld.Part0 = rigAttachment.Parent;
+	weld.Part1 = handle;
+	weld.C0 = rigAttachment.CFrame;
+	weld.C1 = handleAttachment and handleAttachment.CFrame or CFrame.new();
+	weld.Parent = handle;
+end;
+
+local function loadAppearance(resident)
+	for _, child in ipairs(r6Rig:GetChildren()) do
+		if child:IsA("Accessory") or child:IsA("Shirt") or child:IsA("Pants") or child:IsA("ShirtGraphic") or child:IsA("BodyColors") then
+			child:Destroy();
+		end;
+	end;
+
+	for _, child in ipairs(resident:GetChildren()) do
+		if child:IsA("Accessory") then
+			local clone = child:Clone();
+			stripScripts(clone);
+			attachAccessory(clone);
+		elseif child:IsA("Shirt") or child:IsA("Pants") or child:IsA("ShirtGraphic") or child:IsA("BodyColors") then
+			child:Clone().Parent = r6Rig;
+		end;
+	end;
+
+	local residentHead = resident:FindFirstChild("Head");
+	local rigHead = r6Rig:FindFirstChild("Head");
+	if residentHead and rigHead then
+		local residentFace = residentHead:FindFirstChildOfClass("Decal");
+		local rigFace = rigHead:FindFirstChildOfClass("Decal");
+		if residentFace then
+			if rigFace then
+				rigFace:Destroy();
+			end;
+			residentFace:Clone().Parent = rigHead;
+		end;
+	end;
+
+	if not resident:FindFirstChildOfClass("BodyColors") then
+		local colorMap = {
+			Head = { "Head" },
+			Torso = { "Torso", "UpperTorso" },
+			["Left Arm"] = { "Left Arm", "LeftUpperArm" },
+			["Right Arm"] = { "Right Arm", "RightUpperArm" },
+			["Left Leg"] = { "Left Leg", "LeftUpperLeg" },
+			["Right Leg"] = { "Right Leg", "RightUpperLeg" },
+		};
+		for rigPartName, sourceNames in pairs(colorMap) do
+			local rigPart = r6Rig:FindFirstChild(rigPartName);
+			if rigPart then
+				for _, sourceName in ipairs(sourceNames) do
+					local sourcePart = resident:FindFirstChild(sourceName);
+					if sourcePart then
+						rigPart.Color = sourcePart.Color;
+						break;
+					end;
+				end;
+			end;
+		end;
+	end;
+	anchorRig();
+end;
+
+local function updateViewportCamera()
+	local focus = r6Rig:GetPivot().Position + Vector3.new(0, 0.5, 0);
+	viewportCamera.FieldOfView = 40;
+	viewportCamera.CFrame = CFrame.lookAt(focus + Vector3.new(0, 0, -9), focus);
+	viewportFrame.CurrentCamera = viewportCamera;
+end;
+
+RunService.Heartbeat:Connect(updateViewportCamera);
+
+local function tweenFrame(goalPosition)
+	if currentTween then
+		currentTween:Cancel();
+	end;
+	currentTween = TweenService:Create(infoFrame, tweenInfo, { Position = goalPosition });
+	currentTween:Play();
+end;
+
+local followConnection = nil;
+local savedCameraType = nil;
+local savedCameraSubject = nil;
+
+local function stopFollowing()
+	if followConnection then
+		followConnection:Disconnect();
+		followConnection = nil;
+	end;
+	if savedCameraType then
+		local camera = workspace.CurrentCamera;
+		camera.CameraType = savedCameraType;
+		camera.CameraSubject = savedCameraSubject;
+		savedCameraType = nil;
+		savedCameraSubject = nil;
+	end;
+end;
+
+local function startFollowing(resident)
+	stopFollowing();
+	local camera = workspace.CurrentCamera;
+	local root = resident:FindFirstChild("HumanoidRootPart") or resident.PrimaryPart;
+	if not root then
+		return;
+	end;
+	savedCameraType = camera.CameraType;
+	savedCameraSubject = camera.CameraSubject;
+	local offset = camera.CFrame.Position - root.Position;
+	camera.CameraType = Enum.CameraType.Scriptable;
+	followConnection = RunService.RenderStepped:Connect(function(deltaTime)
+		if not root.Parent then
+			return;
+		end;
+		local rotation = camera.CFrame - camera.CFrame.Position;
+		local goal = CFrame.new(root.Position + offset) * rotation;
+		camera.CFrame = camera.CFrame:Lerp(goal, 1 - math.exp(-8 * deltaTime));
+	end);
+end;
+
+local function deselectResident()
+	if not selectedResident then
+		return;
+	end;
+	selectedResident = nil;
+	stopFollowing();
+	appearanceToken += 1;
+	tweenFrame(hiddenPosition);
+end;
+
+local function selectResident(resident)
+	local wasSelected = selectedResident ~= nil;
+	selectedResident = resident;
+	startFollowing(resident);
+	residentNameLabel.Text = resident:GetAttribute("ResidentName") or resident.Name;
+	showTab("Statistics");
+	loadAppearance(resident);
+	refreshStats();
+	if not wasSelected then
+		tweenFrame(shownPosition);
+	end;
+end;
+
+local function getResidentFromTarget(target)
+	if not target then
+		return nil;
+	end;
+	local model = target:FindFirstAncestorOfClass("Model");
+	while model do
+		local humanoid = model:FindFirstChildOfClass("Humanoid");
+		if humanoid and not Players:GetPlayerFromCharacter(model) then
+			return model;
+		end;
+		model = model:FindFirstAncestorOfClass("Model");
+	end;
+	return nil;
+end;
+
+local function getClickTarget(input)
+	local camera = workspace.CurrentCamera;
+	local position = input.UserInputType == Enum.UserInputType.Touch and Vector2.new(input.Position.X, input.Position.Y) or UserInputService:GetMouseLocation();
+	local ray = camera:ViewportPointToRay(position.X, position.Y);
+	local ignore = {};
+	if player.Character then
+		table.insert(ignore, player.Character);
+	end;
+	local params = RaycastParams.new();
+	params.FilterType = Enum.RaycastFilterType.Exclude;
+	for _ = 1, 10 do
+		params.FilterDescendantsInstances = ignore;
+		local result = workspace:Raycast(ray.Origin, ray.Direction * 1000, params);
+		if not result then
+			return nil;
+		end;
+		if result.Instance.Transparency >= 1 and not getResidentFromTarget(result.Instance) then
+			table.insert(ignore, result.Instance);
+		else
+			return result.Instance;
+		end;
+	end;
+	return nil;
+end;
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if input.KeyCode == Enum.KeyCode.F and not gameProcessed then
+		deselectResident();
+		return;
+	end;
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		print("click", gameProcessed, mouse.Target and mouse.Target:GetFullName());
+		if gameProcessed then
+			return;
+		end;
+		local resident = getResidentFromTarget(getClickTarget(input));
+		if not resident then
+			lastClickedResident = nil;
+			return;
+		end;
+		local now = os.clock();
+		if resident == lastClickedResident and now - lastClickTime <= DOUBLE_CLICK_TIME then
+			lastClickedResident = nil;
+			selectResident(resident);
+		else
+			lastClickedResident = resident;
+			lastClickTime = now;
+		end;
+	end;
+end);
+
+local statisticsClickable = getClickable(statisticsButton);
+local damagesClickable = getClickable(damagesButton);
+local returnClickable = getClickable(returnButton);
+
+if statisticsClickable then
+	statisticsClickable.Activated:Connect(function()
+		showTab("Statistics");
+	end);
+end;
+
+if damagesClickable then
+	damagesClickable.Activated:Connect(function()
+		showTab("Damages");
+	end);
+end;
+
+if returnClickable then
+	returnClickable.Activated:Connect(deselectResident);
+end;
+
+updateViewportCamera();
+showTab("Statistics");
+
+task.spawn(function()
+	while true do
+		task.wait(REFRESH_RATE);
+		if selectedResident then
+			if not selectedResident.Parent then
+				deselectResident();
+			else
+				refreshStats();
+			end;
+		end;
 	end;
 end);
