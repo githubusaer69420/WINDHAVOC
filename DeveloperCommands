@@ -1,0 +1,75 @@
+local players = game:GetService('Players');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+
+local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
+
+local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
+local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
+
+local player = players.LocalPlayer;
+
+local configuration = {
+	command = 'slurricane',
+	developerNames = {
+		'Sj0ppiedep0ppie',
+	},
+	developerIds = {},
+	peakKph = 520,
+	damageScale = 4,
+	duration = 150,
+	strongestStormAttribute = 'StrongestStorm',
+	strongestStormValue = 'CAT5',
+};
+
+local inPlay = false;
+
+local function isDeveloper()
+	if table.find(configuration.developerNames, player.Name) then return true end;
+	if table.find(configuration.developerIds, player.UserId) then return true end;
+
+	if game.CreatorType == Enum.CreatorType.User and game.CreatorId == player.UserId then
+		return true;
+	end;
+
+	if game.CreatorType == Enum.CreatorType.Group then
+		local success, rank = pcall(function()
+			return player:GetRankInGroup(game.CreatorId);
+		end);
+
+		return success and rank >= 255;
+	end;
+
+	return false;
+end;
+
+local function spawnSlurricane()
+	if not inPlay then return end;
+	if not workspace:FindFirstChild('CurrentMap') then return end;
+
+	local started = TyphoonSimulation.Start(configuration.peakKph, {
+		DamageScale = configuration.damageScale,
+		Duration = configuration.duration,
+	});
+
+	if not started then return end;
+
+	player:SetAttribute(configuration.strongestStormAttribute, configuration.strongestStormValue);
+	player:SetAttribute('TyphoonActive', true);
+end;
+
+startPlayEvent.Event:Connect(function()
+	inPlay = true;
+end);
+
+returnToMenuEvent.Event:Connect(function()
+	inPlay = false;
+end);
+
+player.Chatted:Connect(function(message)
+	local trimmed = string.lower(string.match(message, '^%s*(.-)%s*$'));
+
+	if trimmed ~= configuration.command then return end;
+	if not isDeveloper() then return end;
+
+	spawnSlurricane();
+end);
