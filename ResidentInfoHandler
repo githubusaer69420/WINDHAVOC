@@ -210,6 +210,413 @@ local function refreshStats()
 	thoughtLabel.Text = (typeof(thought) == "string" and thought ~= "") and '"' .. thought .. '"' or '"..."';
 end;
 
+
+--// DAMAGES SYSTEM
+
+local rigFrame = damagesFrame:WaitForChild("Rig")
+local injuryHistoryFrame = damagesFrame:WaitForChild("InjuryHistory")
+local injuryLogTemplate = script:WaitForChild("InjuryLog")
+
+-- Find UI objects without depending on capitalization.
+local function findDamageObject(...)
+	local names = {...}
+
+	for _, name in ipairs(names) do
+		for _, object in ipairs(damagesFrame:GetDescendants()) do
+			if object.Name:lower() == name:lower() then
+				return object
+			end
+		end
+	end
+
+	return nil
+end
+
+local bodyNameLabel = findDamageObject("BodyName", "bodyname")
+local bodyStatusLabel = findDamageObject("BodyStatus", "bodystatus")
+
+local healthBar = findDamageObject("HealthBar", "healthbar")
+local healthPercentLabel = findDamageObject(
+	"HealthPercent",
+	"BodyHealthPercent"
+)
+
+local totalHealthBar = findDamageObject(
+	"TotalHealthBar",
+	"TotalHealth"
+)
+
+local totalHealthPercentLabel = findDamageObject(
+	"TotalHealthPercent",
+	"TotalHealthPercentage"
+)
+
+local healthInfill = healthBar and healthBar:FindFirstChild("Infill")
+local totalHealthInfill = totalHealthBar and totalHealthBar:FindFirstChild("Infill")
+
+
+local limbs = {
+	"Head",
+	"Torso",
+	"LeftArm",
+	"RightArm",
+	"LeftLeg",
+	"RightLeg",
+}
+
+local limbDisplayNames = {
+	Head = "Head",
+	Torso = "Torso",
+	LeftArm = "Left Arm",
+	RightArm = "Right Arm",
+	LeftLeg = "Left Leg",
+	RightLeg = "Right Leg",
+}
+
+local limbAttributeNames = {
+	Head = "Head",
+	Torso = "Torso",
+	LeftArm = "LeftArm",
+	RightArm = "RightArm",
+	LeftLeg = "LeftLeg",
+	RightLeg = "RightLeg",
+}
+
+
+local limbColors = {
+	Normal = Color3.fromRGB(255, 255, 255),
+	Injured = Color3.fromRGB(255, 220, 0),
+	Broken = Color3.fromRGB(255, 0, 0),
+	Electrocuted = Color3.fromRGB(0, 0, 0),
+}
+
+local injuryColors = {
+	Injured = Color3.fromRGB(255, 220, 0),
+	Fractured = Color3.fromRGB(255, 100, 0),
+	Electrocuted = Color3.fromRGB(0, 0, 0),
+	Detached = Color3.fromRGB(255, 0, 0),
+	Died = Color3.fromRGB(128, 0, 0),
+}
+
+local selectedLimb = "Head"
+local damageConnections = {}
+
+local function normalizeStatus(status)
+	if typeof(status) ~= "string" then
+		return "Normal"
+	end
+
+	return status:sub(1, 1):upper() .. status:sub(2):lower()
+end
+
+local function getLimbAttribute(resident, limb, suffix)
+	return resident:GetAttribute(
+		limbAttributeNames[limb] .. suffix
+	)
+end
+
+local function getLimbStatus(resident, limb)
+	return normalizeStatus(getLimbAttribute(resident, limb, "Status"))
+end
+
+local function getLimbHealth(resident, limb)
+	local health = getLimbAttribute(resident, limb, "Health")
+
+	if typeof(health) ~= "number" then
+		return 100
+	end
+
+	return math.clamp(health, 0, 100)
+end
+
+local function updateInfill(infill, health)
+	if not infill then return end
+
+	health = math.clamp(health, 0, 100)
+
+	infill.Size = UDim2.new(
+		health / 100,
+		0,
+		infill.Size.Y.Scale,
+		infill.Size.Y.Offset
+	)
+end
+
+local function getRandomAvailableLimb(resident)
+	local available = {}
+
+	for _, limb in ipairs(limbs) do
+		if getLimbStatus(resident, limb) ~= "Detached" then
+			table.insert(available, limb)
+		end
+	end
+
+	if #available == 0 then
+		return nil
+	end
+
+	return available[math.random(1, #available)]
+end
+
+local function selectLimb(limb)
+	if not selectedResident then return end
+
+	local resident = selectedResident
+
+	if getLimbStatus(resident, limb) == "Detached" then
+		return
+	end
+
+	selectedLimb = limb
+
+	local health = getLimbHealth(resident, limb)
+	local status = getLimbStatus(resident, limb)
+
+	if bodyNameLabel then
+		bodyNameLabel.Text = limbDisplayNames[limb]
+	end
+
+	if bodyStatusLabel then
+		bodyStatusLabel.Text = status
+	end
+
+	updateInfill(healthInfill, health)
+
+	if healthPercentLabel then
+		healthPercentLabel.Text = string.format(
+			"Body Part Health: %d%%",
+			math.floor(health + 0.5)
+		)
+	end
+end
+
+local function updateLimbIndicators()
+	if not selectedResident then return end
+
+	local resident = selectedResident
+
+	for _, limb in ipairs(limbs) do
+		local button = rigFrame:FindFirstChild(limb)
+
+		if not button or not button:IsA("ImageButton") then
+			continue
+		end
+
+		local status = getLimbStatus(resident, limb)
+
+		if status == "Detached" then
+			button.Visible = false
+		else
+			button.Visible = true
+			button.BackgroundColor3 = limbColors[status]
+				or limbColors.Normal
+		end
+	end
+
+	-- Automatically choose another limb if the selected one detached.
+	if getLimbStatus(resident, selectedLimb) == "Detached" then
+		local newLimb = getRandomAvailableLimb(resident)
+
+		if newLimb then
+			selectLimb(newLimb)
+		else
+			if bodyNameLabel then
+				bodyNameLabel.Text = "No available body parts"
+			end
+
+			if bodyStatusLabel then
+				bodyStatusLabel.Text = "Detached"
+			end
+
+			updateInfill(healthInfill, 0)
+
+			if healthPercentLabel then
+				healthPercentLabel.Text = "Body Part Health: 0%"
+			end
+		end
+	end
+end
+
+local function updateTotalHealth()
+	if not selectedResident then return end
+
+	local resident = selectedResident
+	local health = resident:GetAttribute("TotalBodyHealth")
+
+	if typeof(health) ~= "number" then
+		local humanoid = getHumanoid(resident)
+
+		if humanoid and humanoid.MaxHealth > 0 then
+			health = humanoid.Health / humanoid.MaxHealth * 100
+		else
+			health = 0
+		end
+	end
+
+	health = math.clamp(health, 0, 100)
+
+	updateInfill(totalHealthInfill, health)
+
+	if totalHealthPercentLabel then
+		totalHealthPercentLabel.Text = string.format(
+			"Total Body Health: %d%%",
+			math.floor(health + 0.5)
+		)
+	end
+end
+
+local function updateInjuryHistory()
+	if not selectedResident then return end
+
+	local history = selectedResident:FindFirstChild("InjuryHistory")
+
+	-- Remove previously generated entries.
+	for _, child in ipairs(injuryHistoryFrame:GetChildren()) do
+		if child:GetAttribute("GeneratedInjuryLog") then
+			child:Destroy()
+		end
+	end
+
+	if not history then return end
+
+	local entries = {}
+
+	for _, entry in ipairs(history:GetChildren()) do
+		if entry:IsA("StringValue") then
+			table.insert(entries, entry)
+		end
+	end
+
+	local severityOrder = {
+		Died = 1,
+		Detached = 2,
+		Fractured = 3,
+		Electrocuted = 4,
+		Injured = 5,
+	}
+
+	table.sort(entries, function(a, b)
+		local statusA = a.Value:match("^(%w+)")
+		local statusB = b.Value:match("^(%w+)")
+
+		local priorityA = severityOrder[statusA] or 99
+		local priorityB = severityOrder[statusB] or 99
+
+		return priorityA < priorityB
+	end)
+	
+	for _, entry in ipairs(entries) do
+		local log = injuryLogTemplate:Clone()
+
+		log.Visible = true
+		log.Text = entry.Value
+
+		local status = entry:GetAttribute("Status") or "Injured"
+
+		log.TextColor3 = injuryColors[status]
+			or Color3.fromRGB(255, 255, 255)
+
+		log.LayoutOrder = entry:GetAttribute("Order") or 0
+		log:SetAttribute("GeneratedInjuryLog", true)
+
+		log.Parent = injuryHistoryFrame
+	end
+end
+
+local function refreshDamages()
+	if not selectedResident then return end
+
+	updateLimbIndicators()
+	updateTotalHealth()
+	updateInjuryHistory()
+
+	if getLimbStatus(selectedResident, selectedLimb) ~= "Detached" then
+		selectLimb(selectedLimb)
+	end
+end
+
+local function disconnectDamageSignals()
+	for _, connection in ipairs(damageConnections) do
+		connection:Disconnect()
+	end
+
+	table.clear(damageConnections)
+end
+
+local function connectDamageSignals(resident)
+	disconnectDamageSignals()
+
+	local attributeNames = {
+		"TotalBodyHealth",
+	}
+
+	for _, limb in ipairs(limbs) do
+		local attributePrefix = limbAttributeNames[limb]
+
+		table.insert(attributeNames, attributePrefix .. "Status")
+		table.insert(attributeNames, attributePrefix .. "Health")
+	end
+
+	for _, attribute in ipairs(attributeNames) do
+		table.insert(
+			damageConnections,
+			resident:GetAttributeChangedSignal(attribute):Connect(
+				refreshDamages
+			)
+		)
+	end
+
+	local history = resident:FindFirstChild("InjuryHistory")
+
+	if history then
+		table.insert(
+			damageConnections,
+			history.ChildAdded:Connect(refreshDamages)
+		)
+
+		table.insert(
+			damageConnections,
+			history.ChildRemoved:Connect(refreshDamages)
+		)
+	end
+
+	table.insert(
+		damageConnections,
+		resident.ChildAdded:Connect(function(child)
+			if child.Name == "InjuryHistory" then
+				connectDamageSignals(resident)
+				refreshDamages()
+			end
+		end)
+	)
+end
+
+-- Connect the six ImageButtons.
+for _, limb in ipairs(limbs) do
+	local button = rigFrame:WaitForChild(limb)
+
+	button.Activated:Connect(function()
+		selectLimb(limb)
+	end)
+end
+
+-- Validate the expected UI objects.
+if not bodyNameLabel then
+	warn("Damages UI: BodyName was not found.")
+end
+
+if not bodyStatusLabel then
+	warn("Damages UI: BodyStatus was not found.")
+end
+
+if not healthInfill then
+	warn("Damages UI: HealthBar.Infill was not found.")
+end
+
+if not totalHealthInfill then
+	warn("Damages UI: TotalHealthBar.Infill was not found.")
+end
+
 local function stripScripts(instance)
 	for _, descendant in ipairs(instance:GetDescendants()) do
 		if descendant:IsA("BaseScript") then
@@ -460,24 +867,36 @@ local function deselectResident()
 	if not selectedResident then
 		return;
 	end;
-	selectedResident = nil;
+	disconnectDamageSignals()
+	selectedResident = nil
 	exitFocus();
 	appearanceToken += 1;
 	tweenFrame(hiddenPosition);
 end;
 
 local function selectResident(resident)
-	local wasSelected = selectedResident ~= nil;
-	selectedResident = resident;
-	startFollowing(resident);
-	residentNameLabel.Text = resident:GetAttribute("ResidentName") or resident.Name;
-	showTab("Statistics");
-	loadAppearance(resident);
-	refreshStats();
+	local wasSelected = selectedResident ~= nil
+
+	selectedResident = resident
+	selectedLimb = "Head"
+
+	startFollowing(resident)
+
+	residentNameLabel.Text =
+		resident:GetAttribute("ResidentName") or resident.Name
+
+	showTab("Statistics")
+	loadAppearance(resident)
+
+	refreshStats()
+
+	connectDamageSignals(resident)
+	refreshDamages()
+
 	if not wasSelected then
-		tweenFrame(shownPosition);
-	end;
-end;
+		tweenFrame(shownPosition)
+	end
+end
 
 local function getResidentFromTarget(target)
 	if not target then
@@ -551,8 +970,9 @@ end;
 
 if damagesClickable then
 	damagesClickable.Activated:Connect(function()
-		showTab("Damages");
-	end);
+		showTab("Damages")
+		refreshDamages()
+	end)
 end;
 
 if returnClickable then
@@ -583,6 +1003,7 @@ task.spawn(function()
 						deselectResident()
 					else
 						refreshStats()
+						refreshDamages()
 					end
 				end
 			end
