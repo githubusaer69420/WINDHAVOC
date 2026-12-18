@@ -145,7 +145,8 @@ local stormCategories = {
 	{ Key = 'CAT3', MinKph = 178, Title = categoryData.CAT3.Title, Color = Color3.fromRGB(255, 140, 50) },
 	{ Key = 'CAT4', MinKph = 209, Title = categoryData.CAT4.Title, Color = Color3.fromRGB(255, 80, 60) },
 	{ Key = 'CAT5', MinKph = 252, Title = categoryData.CAT5.Title, Color = Color3.fromRGB(255, 60, 200) },
-	{ Key = 'SLUR', MinKph = 300, Title = 'SLURRICANE', Color = Color3.fromRGB(180, 0, 255) },
+	{ Key = 'SLURRICANE', MinKph = 300, Title = 'SLURRICANE', Color = Color3.fromRGB(180, 0, 255) },
+	{ Key = 'HYPER', MinKph = 1000, Title = 'HYPERCANE', Color = Color3.fromRGB(255, 0, 0) },
 };
 
 local statusColors = {
@@ -158,6 +159,7 @@ local statusColors = {
 	['Typhoon Weakening'] = Color3.fromRGB(255, 170, 90),
 	['Winds Subsiding'] = Color3.fromRGB(160, 210, 255),
 	['Typhoon Dissipation'] = Color3.fromRGB(170, 170, 180),
+	['Decimation'] = Color3.fromRGB(255, 0, 0),
 };
 
 local buttonStates = {};
@@ -293,13 +295,22 @@ local function getStormCategory(kph)
 	return result;
 end;
 
+local decimationCategory = { Key = 'DECIM', Title = 'DECIMATION', Color = Color3.fromRGB(255, 0, 0) };
+
 local function updateStormInfo()
 	local kph, mph = TyphoonSimulation.GetWindspeed();
+	local phase = TyphoonSimulation.GetPhase();
+	local decimating = phase == 'Decimation';
 
-	stormMphLabel.Text = formatNumber(math.floor(mph + 0.5)) .. ' mph';
-	stormKmhLabel.Text = formatNumber(math.floor(kph + 0.5)) .. ' km/h';
+	if decimating then
+		stormMphLabel.Text = 'N/A';
+		stormKmhLabel.Text = 'N/A';
+	else
+		stormMphLabel.Text = formatNumber(math.floor(mph + 0.5)) .. ' mph';
+		stormKmhLabel.Text = formatNumber(math.floor(kph + 0.5)) .. ' km/h';
+	end;
 
-	local category = getStormCategory(kph);
+	local category = decimating and decimationCategory or getStormCategory(kph);
 
 	if category.Key ~= currentStormCategory then
 		currentStormCategory = category.Key;
@@ -307,8 +318,6 @@ local function updateStormInfo()
 		task.spawn(typeText, stormCategoryLabel, category.Title);
 		tweenStormLabelColor(stormCategoryLabel, category.Color);
 	end;
-
-	local phase = TyphoonSimulation.GetPhase();
 
 	if phase ~= currentStormStatus then
 		currentStormStatus = phase;
