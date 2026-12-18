@@ -180,6 +180,11 @@ local function getHealthStatus(resident)
 	return "Healthy";
 end;
 
+local specialDestinations = {
+	Home = "Back home",
+	Ruins = "Exploring the ruins",
+};
+
 local function getDestinationText(resident)
 	local destination = resident:GetAttribute("Destination");
 	local destinationObject = resident:FindFirstChild("Destination");
@@ -187,7 +192,7 @@ local function getDestinationText(resident)
 		return formatBuildingName(destinationObject.Value.Name);
 	end;
 	if typeof(destination) == "string" and destination ~= "" then
-		return formatBuildingName(destination);
+		return specialDestinations[destination] or formatBuildingName(destination);
 	end;
 	return "Nowhere in particular";
 end;
