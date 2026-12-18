@@ -9,16 +9,48 @@ local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
 local player = players.LocalPlayer;
 
 local configuration = {
-	command = 'slurricane',
 	developerNames = {
 		'Sj0ppiedep0ppie',
 	},
 	developerIds = {},
-	peakKph = 520,
-	damageScale = 4,
-	duration = 150,
 	strongestStormAttribute = 'StrongestStorm',
 	strongestStormValue = 'CAT5',
+};
+
+local fastProfile = {
+	RiseFraction = 0.08,
+	RiseExponent = 0.6,
+	FallFraction = 0.15,
+	FallExponent = 1.5,
+};
+
+local commands = {
+	['slurricane'] = {
+		Kind = 'storm',
+		PeakKph = 520,
+		Options = {
+			DamageScale = 4,
+			Duration = 150,
+			StartDelay = 3,
+			FrontSpreadRatio = 0.1,
+			Profile = fastProfile,
+		},
+	},
+	['hypercane'] = {
+		Kind = 'storm',
+		PeakKph = 3000,
+		Options = {
+			DamageScale = 8,
+			Duration = 180,
+			StartDelay = 3,
+			FrontSpreadRatio = 0.1,
+			Profile = fastProfile,
+		},
+	},
+	['typhoon decimation'] = {
+		Kind = 'decimation',
+		Options = {},
+	},
 };
 
 local inPlay = false;
@@ -42,14 +74,17 @@ local function isDeveloper()
 	return false;
 end;
 
-local function spawnSlurricane()
+local function runCommand(command)
 	if not inPlay then return end;
 	if not workspace:FindFirstChild('CurrentMap') then return end;
 
-	local started = TyphoonSimulation.Start(configuration.peakKph, {
-		DamageScale = configuration.damageScale,
-		Duration = configuration.duration,
-	});
+	local started = false;
+
+	if command.Kind == 'decimation' then
+		started = TyphoonSimulation.Decimate(command.Options);
+	else
+		started = TyphoonSimulation.Start(command.PeakKph, command.Options);
+	end;
 
 	if not started then return end;
 
@@ -67,9 +102,11 @@ end);
 
 player.Chatted:Connect(function(message)
 	local trimmed = string.lower(string.match(message, '^%s*(.-)%s*$'));
+	local normalized = string.gsub(trimmed, '%s+', ' ');
+	local command = commands[normalized];
 
-	if trimmed ~= configuration.command then return end;
+	if not command then return end;
 	if not isDeveloper() then return end;
 
-	spawnSlurricane();
+	runCommand(command);
 end);
