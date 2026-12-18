@@ -95,12 +95,10 @@ local configuration = {
 	deadWindScale = 0.6,
 	deadWindResponse = 4,
 	windMinSpeed = 1,
-	doorOpenSoundId = 'rbxassetid://139641704350649',
-	doorCloseSoundId = 'rbxassetid://140470748655921',
-	doorSoundVolume = 0.6,
-	doorSoundMaxDistance = 60,
-	doorSoundPitchVariation = 0.08,
-	soundGroupName = 'Destruction',
+	doorOpenSoundCategory = 'DoorOpen',
+	doorCloseSoundCategory = 'DoorClose',
+	doorSoundGroupName = 'Interaction',
+	soundGroupName = 'Hurt',
 	electrocuteSoundCategory = 'Electrocution',
 	boneCrackSoundCategory = 'BoneCrack',
 	stabSoundCategory = 'Stab',
@@ -119,9 +117,9 @@ local configuration = {
 	hitImmunity = 1.5,
 	brokenLegSpeedMultiplier = 0.55,
 	minSpeedMultiplier = 0.25,
-	electrocuteBurstSpeed = 22,
+	electrocuteBurstSpeed = 75,
 	electrocuteBlackenDelay = 0.2,
-	electrocuteBlackenWholeBody = true,
+	electrocuteBlackenWholeBody = false,
 	charColor = Color3.new(0, 0, 0),
 
 	-- multiple residents per house
@@ -631,26 +629,8 @@ local function initDoorProtection(door, collisions)
 	door.DescendantAdded:Connect(lockPart);
 end;
 
-local function createDoorSound(parent, name, soundId)
-	if not soundId or soundId == '' then return nil end;
-
-	local sound = Instance.new('Sound');
-
-	sound.Name = name;
-	sound.SoundId = soundId;
-	sound.Volume = configuration.doorSoundVolume;
-	sound.RollOffMode = Enum.RollOffMode.Linear;
-	sound.RollOffMaxDistance = configuration.doorSoundMaxDistance;
-	sound.Parent = parent;
-
-	return sound;
-end;
-
-local function playDoorSound(sound)
-	if not sound or not sound.Parent then return end;
-
-	sound.PlaybackSpeed = 1 + random:NextNumber(-configuration.doorSoundPitchVariation, configuration.doorSoundPitchVariation);
-	sound:Play();
+local function playDoorSound(category, position)
+	SoundModule.PlaySoundAtPosition(category, position, configuration.doorSoundGroupName);
 end;
 
 local function createDoorSwing(door, primary, insidePosition, hingeSide)
@@ -672,9 +652,6 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 
 	local latestGoal = 0;
 
-	local openSound = createDoorSound(primary, 'DoorOpenSound', configuration.doorOpenSoundId);
-	local closeSound = createDoorSound(primary, 'DoorCloseSound', configuration.doorCloseSoundId);
-
 	progress.Changed:Connect(function(value)
 		local rotation = CFrame.new(hinge) * CFrame.Angles(0, angle * value, 0) * CFrame.new(-hinge);
 
@@ -689,7 +666,7 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 		local target = 0;
 
 		if goal > 0 then
-			playDoorSound(openSound);
+			playDoorSound(configuration.doorOpenSoundCategory, primary.Position);
 			target = mode == 'in' and -1 or 1;
 
 			for part in collisions do
@@ -712,7 +689,7 @@ local function createDoorSwing(door, primary, insidePosition, hingeSide)
 		tween.Completed:Wait();
 
 		if goal == 0 and latestGoal == 0 then
-			playDoorSound(closeSound);
+			playDoorSound(configuration.doorCloseSoundCategory, primary.Position);
 			for part, original in collisions do
 				if part.Parent then
 					part.CanCollide = original;
