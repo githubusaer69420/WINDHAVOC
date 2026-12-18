@@ -3,13 +3,22 @@ local TweenService = game:GetService("TweenService");
 local UserInputService = game:GetService("UserInputService");
 local CollectionService = game:GetService("CollectionService");
 local RunService = game:GetService("RunService");
+local ReplicatedStorage = game:GetService("ReplicatedStorage");
 
 local player = Players.LocalPlayer;
 local mouse = player:GetMouse();
 
+local cameraPart = workspace:WaitForChild("CameraPart");
+local cameraControlEvent = ReplicatedStorage:WaitForChild("CameraControl");
+
 local RESIDENT_TAG = "Resident";
-local DOUBLE_CLICK_TIME = 0.4;
 local REFRESH_RATE = 0.2;
+local FOLLOW_SMOOTHNESS = 8;
+local FOLLOW_BIND = "WindhavocResidentFollow";
+local ZOOM_FIELD_OF_VIEW = 25;
+local ZOOM_IN_TIME = 0.8;
+local RETURN_TIME = 0.8;
+local FOCUS_HEIGHT = 1.5;
 
 local gui = script.Parent;
 local infoFrame = gui.PlayFrame:WaitForChild("ResidentInfoFrame");
@@ -70,8 +79,6 @@ local statusColors = {
 local selectedColor = Color3.fromRGB(79, 179, 255);
 
 local selectedResident = nil;
-local lastClickedResident = nil;
-local lastClickTime = 0;
 local appearanceToken = 0;
 local currentTween = nil;
 
@@ -329,43 +336,119 @@ local function tweenFrame(goalPosition)
 	currentTween:Play();
 end;
 
-local followConnection = nil;
-local savedCameraType = nil;
-local savedCameraSubject = nil;
+local focused = false;
+local followRoot = nil;
+local savedCFrame = nil;
+local savedFieldOfView = nil;
+local focusRun = 0;
+local focusTweens = {};
+
+local function getMapBoundsX()
+	local currentMap = workspace:FindFirstChild("CurrentMap");
+	local bounds = currentMap and currentMap:FindFirstChild("MapBounds", true);
+	if bounds and bounds:IsA("BasePart") then
+		local halfWidth = bounds.Size.X / 2;
+		return bounds.Position.X - halfWidth, bounds.Position.X + halfWidth;
+	end;
+	return -math.huge, math.huge;
+end;
+
+local function getFocusCFrame(position)
+	local minX, maxX = getMapBoundsX();
+	local x = math.clamp(position.X, minX, maxX);
+	local origin = Vector3.new(x, savedCFrame.Position.Y, savedCFrame.Position.Z);
+	return CFrame.lookAt(origin, position + Vector3.new(0, FOCUS_HEIGHT, 0));
+end;
+
+local function cancelFocusTweens()
+	for _, tween in ipairs(focusTweens) do
+		tween:Cancel();
+	end;
+	focusTweens = {};
+end;
+
+local function playFocusTweens(duration, easingStyle, easingDirection, cameraGoal, fieldOfViewGoal)
+	cancelFocusTweens();
+	local camera = workspace.CurrentCamera;
+	local info = TweenInfo.new(duration, easingStyle, easingDirection);
+	local cameraPartTween = TweenService:Create(cameraPart, info, { CFrame = cameraGoal });
+	local fieldOfViewTween = TweenService:Create(camera, info, { FieldOfView = fieldOfViewGoal });
+	focusTweens = { cameraPartTween, fieldOfViewTween };
+	cameraPartTween:Play();
+	fieldOfViewTween:Play();
+	return cameraPartTween;
+end;
 
 local function stopFollowing()
-	if followConnection then
-		followConnection:Disconnect();
-		followConnection = nil;
+	pcall(function()
+		RunService:UnbindFromRenderStep(FOLLOW_BIND);
+	end);
+end;
+
+local function beginFollowing()
+	RunService:BindToRenderStep(FOLLOW_BIND, Enum.RenderPriority.Camera.Value, function(deltaTime)
+		if not followRoot or not followRoot.Parent then
+			return;
+		end;
+		local alpha = 1 - math.exp(-FOLLOW_SMOOTHNESS * deltaTime);
+		cameraPart.CFrame = cameraPart.CFrame:Lerp(getFocusCFrame(followRoot.Position), alpha);
+	end);
+end;
+
+local function exitFocus()
+	if not focused then
+		return;
 	end;
-	if savedCameraType then
-		local camera = workspace.CurrentCamera;
-		camera.CameraType = savedCameraType;
-		camera.CameraSubject = savedCameraSubject;
-		savedCameraType = nil;
-		savedCameraSubject = nil;
+	focused = false;
+	focusRun += 1;
+	local run = focusRun;
+	stopFollowing();
+	local returnTween = playFocusTweens(RETURN_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, savedCFrame, savedFieldOfView);
+	returnTween.Completed:Once(function(state)
+		if state ~= Enum.PlaybackState.Completed or run ~= focusRun then
+			return;
+		end;
+		savedCFrame = nil;
+		savedFieldOfView = nil;
+		followRoot = nil;
+		cameraControlEvent:Fire(true);
+	end);
+end;
+
+local function enterFocus(root)
+	local camera = workspace.CurrentCamera;
+	if not camera then
+		return;
 	end;
+	focusRun += 1;
+	local run = focusRun;
+	focused = true;
+	followRoot = root;
+	if not savedCFrame then
+		savedCFrame = cameraPart.CFrame;
+		savedFieldOfView = camera.FieldOfView;
+	end;
+	cameraControlEvent:Fire(false);
+	stopFollowing();
+	local zoomTween = playFocusTweens(ZOOM_IN_TIME, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, getFocusCFrame(root.Position), ZOOM_FIELD_OF_VIEW);
+	zoomTween.Completed:Once(function(state)
+		if state ~= Enum.PlaybackState.Completed or run ~= focusRun then
+			return;
+		end;
+		beginFollowing();
+	end);
 end;
 
 local function startFollowing(resident)
-	stopFollowing();
-	local camera = workspace.CurrentCamera;
 	local root = resident:FindFirstChild("HumanoidRootPart") or resident.PrimaryPart;
 	if not root then
 		return;
 	end;
-	savedCameraType = camera.CameraType;
-	savedCameraSubject = camera.CameraSubject;
-	local offset = camera.CFrame.Position - root.Position;
-	camera.CameraType = Enum.CameraType.Scriptable;
-	followConnection = RunService.RenderStepped:Connect(function(deltaTime)
-		if not root.Parent then
-			return;
-		end;
-		local rotation = camera.CFrame - camera.CFrame.Position;
-		local goal = CFrame.new(root.Position + offset) * rotation;
-		camera.CFrame = camera.CFrame:Lerp(goal, 1 - math.exp(-8 * deltaTime));
-	end);
+	if focused then
+		followRoot = root;
+		return;
+	end;
+	enterFocus(root);
 end;
 
 local function deselectResident()
@@ -373,7 +456,7 @@ local function deselectResident()
 		return;
 	end;
 	selectedResident = nil;
-	stopFollowing();
+	exitFocus();
 	appearanceToken += 1;
 	tweenFrame(hiddenPosition);
 end;
@@ -437,23 +520,17 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		return;
 	end;
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		print("click", gameProcessed, mouse.Target and mouse.Target:GetFullName());
 		if gameProcessed then
 			return;
 		end;
 		local resident = getResidentFromTarget(getClickTarget(input));
 		if not resident then
-			lastClickedResident = nil;
 			return;
 		end;
-		local now = os.clock();
-		if resident == lastClickedResident and now - lastClickTime <= DOUBLE_CLICK_TIME then
-			lastClickedResident = nil;
-			selectResident(resident);
-		else
-			lastClickedResident = resident;
-			lastClickTime = now;
+		if resident == selectedResident then
+			return;
 		end;
+		selectResident(resident);
 	end;
 end);
 
