@@ -183,6 +183,8 @@ local stormDuration = configuration.duration;
 local stormFrontSpread = configuration.frontSpread;
 local currentPhase = 'Idle';
 local phaseRun = 0;
+local lastCategory = nil;
+local categoryOrder = {'TD', 'TS', 'CAT1', 'CAT2', 'CAT3', 'CAT4', 'CAT5'};
 
 local function setPhase(name)
 	if currentPhase == name then return end;
@@ -933,15 +935,35 @@ local function resolveDamageScale(intensity)
 	return scales[order[#order]];
 end;
 
-function TyphoonSimulation.Start(intensity)
+local function resolveCategory(intensity)
+	if typeof(intensity) ~= 'number' then
+		if configuration.categoryPeakKph[intensity] then
+			return intensity;
+		end;
+
+		return configuration.defaultCategory;
+	end;
+
+	for _, name in categoryOrder do
+		if intensity <= configuration.categoryPeakKph[name] then
+			return name;
+		end;
+	end;
+
+	return categoryOrder[#categoryOrder];
+end;
+
+function TyphoonSimulation.Start(intensity, options)
 	if running then return false end;
+
+	options = options or {};
 
 	running = true;
 	stopRequested = false;
 	reportedWind = 0;
 	intensityScale = resolveIntensityScale(intensity);
-	damageScale = resolveDamageScale(intensity);
-	stormDuration = resolveDuration(intensity);
+	damageScale = options.DamageScale or resolveDamageScale(intensity);
+	stormDuration = options.Duration or resolveDuration(intensity);
 	stormFrontSpread = stormDuration * configuration.frontSpreadRatio;
 	phaseRun += 1;
 
@@ -1004,6 +1026,10 @@ function TyphoonSimulation.GetWindspeed()
 	local kph = mph * configuration.kphPerMph;
 
 	return kph, mph;
+end;
+
+function TyphoonSimulation.GetLastCategory()
+	return lastCategory;
 end;
 
 return TyphoonSimulation;
