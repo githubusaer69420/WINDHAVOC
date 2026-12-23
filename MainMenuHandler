@@ -120,73 +120,8 @@ local selectorConfiguration = {
 	preloadClasses = {'MeshPart', 'Decal', 'Texture', 'SurfaceAppearance', 'Sound'},
 };
 
-local mapData = {
-	{
-		Id = 'TheHamlet',
-		Name = 'The Hamlet',
-		Houses = 5,
-		Schools = 0,
-		Stores = 1,
-		Image = 0,
-		Default = true,
-	},
-	{
-		Id = 'TheVillage',
-		Name = 'The Village',
-		Houses = 6,
-		Schools = 1,
-		Stores = 1,
-		Image = 0,
-	},
-	{
-		Id = 'TheTown',
-		Name = 'The Town',
-		Houses = 8,
-		Schools = 1,
-		Stores = 1,
-		Image = 0,
-	},
-	{
-		Id = 'TheSmallCity',
-		Name = 'The Small City',
-		Houses = 10,
-		Schools = 1,
-		Stores = 2,
-		Image = 0,
-	},
-	{
-		Id = 'TheCity',
-		Name = 'The City',
-		Houses = 14,
-		Schools = 2,
-		Stores = 4,
-		Image = 0,
-	},
-	{
-		Id = 'TheLargeCity',
-		Name = 'The Large City',
-		Houses = 20,
-		Schools = 3,
-		Stores = 6,
-		Image = 0,
-	},
-	{
-		Id = 'TheMetropolis',
-		Name = 'The Metropolis',
-		Houses = 28,
-		Schools = 5,
-		Stores = 10,
-		Image = 0,
-	},
-	{
-		Id = 'TheMegalopolis',
-		Name = 'The Megalopolis',
-		Houses = 40,
-		Schools = 8,
-		Stores = 16,
-		Image = 0,
-	},
-};
+local GameData = require(replicatedStorage:WaitForChild("GameData"));
+local mapData = GameData.Maps;
 
 local cameraConfiguration = {
 	menuHeight = 0,
