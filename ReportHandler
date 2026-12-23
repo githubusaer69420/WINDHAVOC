@@ -191,81 +191,9 @@ local defaultStormNews = {
 	Kph = 100,
 };
 
-local mapProfiles = {
-	TheHamlet = {
-		Name = 'The Hamlet',
-		Place = 'the Hamlet',
-		Settlement = 'the hamlet',
-		Folk = 'Hamlet Families',
-		Residents = 'a few dozen residents',
-		Landmarks = 'its quiet lanes and its lone grocery store',
-	},
-	TheVillage = {
-		Name = 'The Village',
-		Place = 'the Village',
-		Settlement = 'the village',
-		Folk = 'Villagers',
-		Residents = 'hundreds of villagers',
-		Landmarks = 'its farms, its school and its water tank',
-	},
-	TheTown = {
-		Name = 'The Town',
-		Place = 'the Town',
-		Settlement = 'the town',
-		Folk = 'Townsfolk',
-		Residents = 'thousands of residents',
-		Landmarks = 'its main street, its school and its twin water tanks',
-	},
-	TheSmallCity = {
-		Name = 'The Small City',
-		Place = 'the Small City',
-		Settlement = 'the small city',
-		Folk = 'Locals',
-		Residents = 'tens of thousands of residents',
-		Landmarks = 'its ice cream shop, its school and its power facility',
-	},
-	TheCity = {
-		Name = 'The City',
-		Place = 'the City',
-		Settlement = 'the city',
-		Folk = 'Residents',
-		Residents = 'hundreds of thousands of residents',
-		Landmarks = 'its crowded downtown, its two schools and its busy stores',
-	},
-	TheLargeCity = {
-		Name = 'The Large City',
-		Place = 'the Large City',
-		Settlement = 'the large city',
-		Folk = 'Residents',
-		Residents = 'nearly a million residents',
-		Landmarks = 'its sprawling districts, its schools and its shopping streets',
-	},
-	TheMetropolis = {
-		Name = 'The Metropolis',
-		Place = 'the Metropolis',
-		Settlement = 'the metropolis',
-		Folk = 'Commuters',
-		Residents = 'millions of residents',
-		Landmarks = 'its towers, its crowded suburbs and its busy stores',
-	},
-	TheMegalopolis = {
-		Name = 'The Megalopolis',
-		Place = 'the Megalopolis',
-		Settlement = 'the megalopolis',
-		Folk = 'Millions',
-		Residents = 'tens of millions of residents',
-		Landmarks = 'its endless skyline, its vast suburbs and its many schools',
-	},
-};
-
-local defaultProfile = {
-	Name = 'The Map',
-	Place = 'the map',
-	Settlement = 'the settlement',
-	Folk = 'Locals',
-	Residents = 'local residents',
-	Landmarks = 'its homes and its shops',
-};
+local GameData = require(replicatedStorage:WaitForChild("GameData"));
+local mapProfiles = GameData.MapProfiles;
+local defaultProfile = GameData.DefaultMapProfile;
 
 local outletName = 'Roblox News';
 
@@ -426,20 +354,7 @@ local function fillTemplate(template, values)
 end;
 
 local function getMapProfile(mapName)
-	local profile = mapProfiles[mapName];
-
-	if profile then
-		return profile;
-	end;
-
-	profile = table.clone(defaultProfile);
-
-	if #mapName > 3 then
-		profile.Name = 'The ' .. string.sub(mapName, 4, -1);
-		profile.Place = 'the ' .. string.sub(mapName, 4, -1);
-	end;
-
-	return profile;
+	return mapProfiles[mapName] or defaultProfile;
 end;
 
 local function buildFacilities(destroyedCounts)
