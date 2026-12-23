@@ -1,0 +1,571 @@
+local GameData = {}
+
+
+GameData.Packs = {
+	{
+		Id = 'TyphoonPack',
+		Name = 'Typhoon Pack',
+		Price = 0,
+		Description = 'Unlocked by default. Spawn all the way from Tropical Depressions to Category 2!',
+		Image = 83866437335104,
+	},
+	{
+		Id = 'SquallPack',
+		Name = 'Squall Pack',
+		Price = 150,
+		Description = 'Unlocks the Squall, which allows you to destroy a map that doesn\'t use a Typhoon.',
+		Image = 132914842235971,
+		ComingSoon = true,
+	},
+	{
+		Id = 'Category3Hurricane',
+		Name = 'Category 3 Hurricane',
+		Price = 1000,
+		Description = 'Step into major hurricane territory. Spawn Category 3 storms that tear roofs off and flatten weaker buildings!',
+		Image = 127977121080314,
+	},
+	{
+		Id = 'Category4Hurricane',
+		Name = 'Category 4 Hurricane',
+		Price = 2000,
+		Description = 'Catastrophic damage awaits. Spawn Category 4 storms with winds strong enough to level most homes and stores!',
+		Image = 76464290758833,
+	},
+	{
+		Id = 'Category5Hurricane',
+		Name = 'Category 5 Hurricane',
+		Price = 3500,
+		Description = 'The ultimate storm. Spawn Category 5 monsters that leave almost nothing standing in their path!',
+		Image = 85304330282297,
+	},
+};
+
+GameData.Maps = {
+	{
+		Id = 'TheHamlet',
+		Name = 'The Hamlet',
+		Default = true,
+		Price = 0,
+		Houses = 5,
+		Schools = 0,
+		Stores = 1,
+		Features = {
+			PowerPoles = true,
+		},
+		Description = 'A handful of homes and a lone grocery store. Nothing here is built to last.',
+		Image = 105977065708826,
+	},
+	{
+		Id = 'TheVillage',
+		Name = 'The Village',
+		Price = 200,
+		Houses = 6,
+		Schools = 1,
+		Stores = 1,
+		Features = {
+			WaterTanks = 1,
+			PowerPoles = true,
+		},
+		Description = 'A small farming village with a school at its heart and a water tank standing watch at the edge.',
+		Image = 85325593029913,
+	},
+	{
+		Id = 'TheTown',
+		Name = 'The Town',
+		Price = 400,
+		Houses = 8,
+		Schools = 1,
+		Stores = 1,
+		Features = {
+			WaterTanks = 2,
+			PowerPoles = true,
+		},
+		Description = 'A growing town with twin water tanks and power lines strung through every street.',
+		Image = 91689389488737,
+	},
+	{
+		Id = 'TheSmallCity',
+		Name = 'The Small City',
+		Price = 800,
+		Houses = 10,
+		Schools = 1,
+		Stores = 2,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'Home to the first ice cream shop and a power facility. Knock out the grid and watch the lights go dark.',
+		Image = 135701363071381,
+	},
+	{
+		Id = 'TheCity',
+		Name = 'The City',
+		Price = 1500,
+		Houses = 14,
+		Schools = 2,
+		Stores = 4,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'Two schools, four stores and a dense grid of streets. One strong storm can cripple the whole downtown.',
+		Image = 96228559401858,
+	},
+	{
+		Id = 'TheLargeCity',
+		Name = 'The Large City',
+		Price = 2500,
+		Houses = 20,
+		Schools = 3,
+		Stores = 6,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'Twenty houses, three schools and six stores packed into sprawling districts. Plenty of room for a storm to grow.',
+		Image = 0,
+		ComingSoon = true;
+	},
+	{
+		Id = 'TheMetropolis',
+		Name = 'The Metropolis',
+		Price = 5000,
+		Houses = 28,
+		Schools = 5,
+		Stores = 10,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'Rows of towers and crowded suburbs stretch to the horizon. Ten stores and five schools mean a lot to tear apart.',
+		Image = 0,
+		ComingSoon = true;
+	},
+	{
+		Id = 'TheMegalopolis',
+		Name = 'The Megalopolis',
+		Price = 15000,
+		Houses = 40,
+		Schools = 8,
+		Stores = 16,
+		Features = {
+			WaterTanks = 3,
+			IceCreamShops = 1,
+			PowerFacilities = 1,
+		},
+		Description = 'The biggest map in the game: forty houses, sixteen stores and eight schools. Total destruction takes a monster storm.',
+		Image = 0,
+		ComingSoon = true;
+	},
+}
+
+GameData.MapProfiles = {
+	TheHamlet = {
+		Name = 'The Hamlet',
+		Place = 'the Hamlet',
+		Settlement = 'the hamlet',
+		Folk = 'Hamlet Families',
+		Residents = 'a few dozen residents',
+		Landmarks = 'its quiet lanes and its lone grocery store',
+	},
+	TheVillage = {
+		Name = 'The Village',
+		Place = 'the Village',
+		Settlement = 'the village',
+		Folk = 'Villagers',
+		Residents = 'hundreds of villagers',
+		Landmarks = 'its farms, its school and its water tank',
+	},
+	TheTown = {
+		Name = 'The Town',
+		Place = 'the Town',
+		Settlement = 'the town',
+		Folk = 'Townsfolk',
+		Residents = 'thousands of residents',
+		Landmarks = 'its main street, its school and its twin water tanks',
+	},
+	TheSmallCity = {
+		Name = 'The Small City',
+		Place = 'the Small City',
+		Settlement = 'the small city',
+		Folk = 'Locals',
+		Residents = 'tens of thousands of residents',
+		Landmarks = 'its ice cream shop, its school and its power facility',
+	},
+	TheCity = {
+		Name = 'The City',
+		Place = 'the City',
+		Settlement = 'the city',
+		Folk = 'Residents',
+		Residents = 'hundreds of thousands of residents',
+		Landmarks = 'its crowded downtown, its two schools and its busy stores',
+	},
+	TheLargeCity = {
+		Name = 'The Large City',
+		Place = 'the Large City',
+		Settlement = 'the large city',
+		Folk = 'Residents',
+		Residents = 'nearly a million residents',
+		Landmarks = 'its sprawling districts, its schools and its shopping streets',
+	},
+	TheMetropolis = {
+		Name = 'The Metropolis',
+		Place = 'the Metropolis',
+		Settlement = 'the metropolis',
+		Folk = 'Commuters',
+		Residents = 'millions of residents',
+		Landmarks = 'its towers, its crowded suburbs and its busy stores',
+	},
+	TheMegalopolis = {
+		Name = 'The Megalopolis',
+		Place = 'the Megalopolis',
+		Settlement = 'the megalopolis',
+		Folk = 'Millions',
+		Residents = 'tens of millions of residents',
+		Landmarks = 'its endless skyline, its vast suburbs and its many schools',
+	},
+}
+
+GameData.DefaultMapProfile = {
+	Name = 'The Map',
+	Place = 'the map',
+	Settlement = 'the settlement',
+	Folk = 'Locals',
+	Residents = 'local residents',
+	Landmarks = 'its homes and its shops',
+}
+
+GameData.ResidentThoughts = {
+	homeIdle = {
+		"I should probably get a few things done around the house.",
+		"I wonder what the weather's going to be like today.",
+		"That board still needs fixing. I'll get around to it eventually.",
+		"{housemate} left their things lying around again.",
+		"I hope I remembered to turn everything off.",
+		"Maybe I'll go out for a little while.",
+		"I should figure out what we're having for dinner.",
+		"I've been sitting here for too long.",
+		"I really need to tidy this place up.",
+		"Nothing on the schedule today, thankfully.",
+	},
+
+	walkingOut = {
+		"Did I forget anything?",
+		"It's nice to get out of the house.",
+		"I really should've brought something with me.",
+		"I had something I needed to do. What was it?",
+		"Maybe I'll stop by the store first.",
+		"I hope I don't end up being out all day.",
+	},
+
+	walkingBack = {
+		"That's about all I needed to do.",
+		"I should probably start heading back.",
+		"My feet are starting to hurt.",
+		"I wonder if anything's changed at home.",
+		"Maybe I should make one more stop.",
+	},
+
+	goingToSchool = {
+		"I wonder if the school is still in decent shape.",
+		"Wonder how long it's been since anyone's been here.",
+		"I hope I remember what I came here for.",
+		"Wonder if there's anything left inside.",
+		"I haven't been here in a while.",
+		"Still feels strange seeing the place so empty.",
+	},
+
+	goingToGrocery = {
+		"We're running low on a few things at home.",
+		"I wonder if there's anything left on the shelves.",
+		"I should've made a proper shopping list.",
+		"Hopefully there's still something useful in there.",
+		"We could use some canned food.",
+		"I really need to find something for dinner.",
+	},
+
+	queueing = {
+		"Guess I'll wait a little.",
+		"Wonder what's taking so long.",
+		"There's no point rushing.",
+		"I should've gone somewhere else first.",
+		"Just a little longer.",
+	},
+
+	insideSchool = {
+		"It's strange how quiet this place is.",
+		"Everything's still here, but nobody's around.",
+		"Where even is everything?",
+		"I wonder when this place was last used.",
+		"There's not much left in here.",
+		"Funny how a place can feel so different when it's empty.",
+		"I used to think school was boring. I'd take that back now.",
+		"Nothing much to see here.",
+	},
+
+	insideGrocery = {
+		"Well, where are the shelves anyway?",
+		"Not much left to choose from. Actually, not even anything left to choose from.",
+		"Oh, there really isn't anything here.",
+		"This place is completely empty! What even happened?",
+		"I should've come here sooner.",
+		"There's not much point staying if there's nothing left.",
+		"Why is the door open but no things to get in for?",
+		"I guess everyone's already taken what they needed.",
+	},
+
+	goingHome = {
+		"That's enough for today.",
+		"I should get home before it gets too late.",
+		"{housemate} is probably at home by now.",
+		"I wonder if there's anything to eat.",
+		"Looking forward to sitting down for a bit.",
+		"I've been out longer than I expected.",
+	},
+
+	stormComingInside = {
+		"That sky doesn't look right.",
+		"Wind's picking up outside.",
+		"I think I'd better stay indoors.",
+		"Wasn't there supposed to be a storm today?",
+		"I should probably close the windows.",
+		"Hopefully it's nothing too serious.",
+		"That sounded like a pretty strong gust.",
+	},
+
+	stormComingOutside = {
+		"Those clouds came in pretty quickly.",
+		"I don't like the look of that sky.",
+		"I should probably find somewhere indoors.",
+		"That wind's getting stronger.",
+		"I really should've checked the forecast.",
+		"Hopefully I can get somewhere safe.",
+	},
+
+	retreating = {
+		"Okay, this is getting bad. I need to get inside.",
+		"Where's the nearest building?",
+		"I can't stay out here much longer.",
+		"Why did I think going out was a good idea?",
+		"Come on, just a little farther.",
+		"I can barely walk in this wind.",
+		"Please let there be somewhere nearby.",
+		"I need to get out of the open.",
+	},
+
+	caughtOutside = {
+		"I can't stay out here!",
+		"I need to find shelter!",
+		"I can't even see where I'm going.",
+		"Where am I supposed to go?",
+		"This is much worse than I thought.",
+		"I need to get somewhere safe.",
+	},
+
+	shelterHomeLight = {
+		"Sounds worse than it actually is, hopefully.",
+		"Just have to wait for it to pass.",
+		"Those shutters won't stop rattling.",
+		"I hope the power stays on.",
+		"At least we're home.",
+		"Keep away from the windows, just in case.",
+		"Hopefully this won't last all night.",
+		"Are you alright, {housemate}?",
+	},
+
+	shelterHomeStrong = {
+		"Was that something hitting the roof?",
+		"The windows are shaking.",
+		"I don't think I've heard wind this strong before.",
+		"Something outside just fell over.",
+		"{housemate}, stay away from the windows.",
+		"I really hope the roof holds.",
+		"How much longer can this go on?",
+		"I should've secured things outside.",
+	},
+
+	shelterHomeViolent = {
+		"This is getting really bad.",
+		"Please let the house hold together.",
+		"I can't even hear anything over the wind.",
+		"Something just hit the house.",
+		"{housemate}, stay low and keep away from the windows!",
+		"I don't know what we're going to do if this gets worse.",
+		"I just want this to be over.",
+		"Is the whole house moving?",
+	},
+
+	shelterPublic = {
+		"I hope this place can hold up.",
+		"At least we're under a roof.",
+		"There's nowhere else I'd rather be right now.",
+		"I wonder how the house is doing.",
+		"I hope {housemate} managed to find shelter.",
+		"Just have to wait this out.",
+		"I hope nobody gets hurt.",
+	},
+
+	shelterBreached = {
+		"Something's wrong. We need to leave!",
+		"This place isn't holding up anymore!",
+		"We can't stay here!",
+		"Is there another building nearby?",
+		"I don't think this shelter is safe anymore.",
+		"Where are we supposed to go now?",
+	},
+
+	decimation = {
+		"What just happened?",
+		"I can't believe what I'm looking at.",
+		"Where did everything go?",
+		"None of this looks familiar anymore.",
+		"Was there anything left standing?",
+		"I don't even know where to begin.",
+		"This can't be real.",
+	},
+
+	knockedDown = {
+		"What happened?",
+		"Give me a second...",
+		"I need to catch my breath.",
+		"Where am I?",
+		"That was a nasty fall.",
+		"I need to get somewhere safe.",
+	},
+
+	electrocuted = {
+		"That wire was live!",
+		"What was that?",
+		"I need to stay away from those wires.",
+		"That could've been much worse.",
+	},
+
+	limbLost = {
+		"I need help. Someone, please.",
+		"I don't think I can keep going.",
+		"Everything's becoming harder to focus on.",
+		"Please, somebody has to be nearby.",
+	},
+
+	torsoWound = {
+		"Something's seriously wrong.",
+		"It hurts every time I breathe.",
+		"I need medical attention.",
+		"I don't know how much longer I can keep moving.",
+		"There's got to be somewhere I can get help.",
+	},
+
+	glass = {
+		"There's glass all over the place.",
+		"I need to be more careful where I step.",
+		"That really stings.",
+		"I should find something to cover this up.",
+		"There's broken glass everywhere.",
+	},
+
+	brokenLeg = {
+		"I can't walk properly.",
+		"I really need to find somewhere to sit down.",
+		"This is going to make getting home difficult.",
+		"I can't put much weight on it.",
+		"I need to find help.",
+	},
+
+	brokenArm = {
+		"My arm isn't moving right.",
+		"I don't think I can use this arm.",
+		"That hurts more than I expected.",
+		"I need to get this looked at.",
+	},
+
+	afterStormHomeOk = {
+		"Well... the house is still standing.",
+		"Could've been a lot worse.",
+		"I should check the roof for damage.",
+		"Thank goodness we're both alright.",
+		"{housemate}, are you okay?",
+		"There's going to be a lot of cleaning to do.",
+		"I wonder if the power's still working.",
+		"At least we still have somewhere to sleep.",
+	},
+
+	afterStormHomeWrecked = {
+		"Where's the rest of the house?",
+		"I can't believe it's all gone.",
+		"Where are we supposed to stay now?",
+		"Everything we had was in there.",
+		"What are we going to do?",
+		"{housemate}, what do we do now?",
+		"I don't even know where to start.",
+		"All that work... all those years...",
+	},
+
+	exploring = {
+		"I barely recognize this street.",
+		"There's debris everywhere.",
+		"That building used to be much taller.",
+		"I wonder if anyone's still around.",
+		"Need to watch where I'm walking.",
+		"Those power lines are still hanging.",
+		"I wonder what happened to the school.",
+		"Everything looks so different now.",
+		"There's hardly anything left untouched.",
+		"I hope the roads are still passable.",
+	},
+
+	exploringHomeLost = {
+		"I wonder if anything survived.",
+		"Maybe I can find something useful here.",
+		"I used to know this place by heart.",
+		"Where did the front entrance go?",
+		"I can't believe this used to be my home.",
+		"Maybe something's still buried in the debris.",
+		"I don't know what I'm looking for anymore.",
+	},
+
+	grieving = {
+		"I still can't believe {deceased} is gone.",
+		"I keep thinking they'll be back.",
+		"I wish things had turned out differently.",
+		"I don't know how to get used to this.",
+		"There's so much I never got to say to {deceased}.",
+		"The house feels different without them.",
+		"I wonder what {deceased} would think of all this.",
+		"I miss having them around.",
+	},
+}
+
+local buildingKinds = {
+	school = 'School',
+	grocery = 'Grocery',
+}
+
+local function getBuildingKind(structureName)
+	local lowered = structureName:lower()
+
+	for pattern, kind in buildingKinds do
+		if string.find(lowered, pattern, 1, true) then
+			return kind
+		end
+	end
+
+	return nil
+end
+
+local function getHousemateNames(resident, dead)
+	local names = {}
+
+	for _, other in residents do
+		if other ~= resident and other.home == resident.home and (other.dead == true) == dead then
+			table.insert(names, string.match(other.name, '^%S+') or other.name)
+		end
+	end
+
+	return names
+end
+
+return GameData
