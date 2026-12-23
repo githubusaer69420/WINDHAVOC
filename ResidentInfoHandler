@@ -206,6 +206,13 @@ local function refreshStats()
 	healthStatusLabel.TextColor3 = statusColors[status];
 	statsHealthReal.Text = status;
 	headingToReal.Text = getDestinationText(selectedResident);
+	local thoughtFrame = thoughtLabel.Parent;
+	if status == "Deceased" then
+		thoughtLabel.Text = "";
+		thoughtFrame.Visible = false;
+		return;
+	end;
+	thoughtFrame.Visible = true;
 	local thought = selectedResident:GetAttribute("Thought");
 	thoughtLabel.Text = (typeof(thought) == "string" and thought ~= "") and '"' .. thought .. '"' or '"..."';
 end;
@@ -913,49 +920,101 @@ local function getResidentFromTarget(target)
 	return nil;
 end;
 
-local function getClickTarget(input)
+local TAP_MAX_MOVE = 18;
+local TAP_MAX_TIME = 0.5;
+local tapState = nil;
+
+local function getClickTarget(position, isTouch)
 	local camera = workspace.CurrentCamera;
-	local position = input.UserInputType == Enum.UserInputType.Touch and Vector2.new(input.Position.X, input.Position.Y) or UserInputService:GetMouseLocation();
-	local ray = camera:ViewportPointToRay(position.X, position.Y);
+	local ray = nil;
+
+	if isTouch then
+		ray = camera:ScreenPointToRay(position.X, position.Y);
+	else
+		ray = camera:ViewportPointToRay(position.X, position.Y);
+	end;
+
 	local ignore = {};
+
 	if player.Character then
 		table.insert(ignore, player.Character);
 	end;
+
 	local params = RaycastParams.new();
+
 	params.FilterType = Enum.RaycastFilterType.Exclude;
+
 	for _ = 1, 10 do
 		params.FilterDescendantsInstances = ignore;
+
 		local result = workspace:Raycast(ray.Origin, ray.Direction * 1000, params);
+
 		if not result then
 			return nil;
 		end;
+
 		if result.Instance.Transparency >= 1 and not getResidentFromTarget(result.Instance) then
 			table.insert(ignore, result.Instance);
 		else
 			return result.Instance;
 		end;
 	end;
+
 	return nil;
+end;
+
+local function trySelectAt(position, isTouch)
+	local resident = getResidentFromTarget(getClickTarget(position, isTouch));
+
+	if not resident or resident == selectedResident then
+		return;
+	end;
+
+	selectResident(resident);
 end;
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if input.KeyCode == Enum.KeyCode.F and not gameProcessed then
 		deselectResident();
+
 		return;
 	end;
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		if gameProcessed then
-			return;
-		end;
-		local resident = getResidentFromTarget(getClickTarget(input));
-		if not resident then
-			return;
-		end;
-		if resident == selectedResident then
-			return;
-		end;
-		selectResident(resident);
+
+	if gameProcessed then
+		return;
 	end;
+
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		trySelectAt(UserInputService:GetMouseLocation(), false);
+	elseif input.UserInputType == Enum.UserInputType.Touch then
+		tapState = {
+			Input = input,
+			Start = Vector2.new(input.Position.X, input.Position.Y),
+			Time = os.clock(),
+		};
+	end;
+end);
+
+UserInputService.InputEnded:Connect(function(input)
+	if not tapState or input ~= tapState.Input then
+		return;
+	end;
+
+	local state = tapState;
+
+	tapState = nil;
+
+	local endPosition = Vector2.new(input.Position.X, input.Position.Y);
+
+	if (endPosition - state.Start).Magnitude > TAP_MAX_MOVE then
+		return;
+	end;
+
+	if os.clock() - state.Time > TAP_MAX_TIME then
+		return;
+	end;
+
+	trySelectAt(endPosition, true);
 end);
 
 local statisticsClickable = getClickable(statisticsButton);
