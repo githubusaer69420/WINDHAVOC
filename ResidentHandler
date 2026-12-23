@@ -8,6 +8,8 @@ local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulat
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local ragdollModule = require(replicatedStorage:WaitForChild('Ragdoll'));
 local SoundModule = require(replicatedStorage:WaitForChild('SoundService'));
+local ResidentDanger = require(replicatedStorage:WaitForChild('ResidentDanger'));
+ResidentDanger.Start();
 
 local template = replicatedStorage:WaitForChild('Resident');
 
@@ -116,7 +118,6 @@ local configuration = {
 	bleedInterval = 0.5,
 	torsoBleedPerSecond = 4,
 	detachBleedPerSecond = 6,
-	glassBleedPerSecondPerShard = 1.5,
 	minSpeedMultiplier = 0.25,
 	electrocuteBurstSpeed = 75,
 	electrocuteBlackenDelay = 0.2,
@@ -986,16 +987,31 @@ local function chooseSteering(rootPart, target, neighbors, previousAngle)
 	local toGoal = flatten(target - origin);
 	local goalDirection = toGoal.Unit;
 	local probe = math.min(toGoal.Magnitude, configuration.probeDistance);
-	local bestAngle = 0;
-	local bestDirection = goalDirection;
-	local bestPenalty = getConflict(goalDirection, neighbors);
-	local bestCost = bestPenalty * configuration.conflictWeight;
+	local goalBlocked = ResidentDanger.IsBlocked(origin, origin + goalDirection * probe);
+	local goalPenalty = getConflict(goalDirection, neighbors);
 
-	if bestPenalty <= 0 then
-		return bestDirection, bestAngle, bestPenalty;
+	if not goalBlocked and goalPenalty <= 0 then
+		return goalDirection, 0, goalPenalty;
 	end;
 
-	for _, angle in configuration.steerAngles do
+	local bestAngle = 0;
+	local bestDirection = nil;
+	local bestPenalty = goalPenalty;
+	local bestCost = math.huge;
+
+	if not goalBlocked then
+		bestDirection = goalDirection;
+		bestCost = goalPenalty * configuration.conflictWeight;
+	end;
+
+	local angles = table.clone(configuration.steerAngles);
+
+	if goalBlocked then
+		table.insert(angles, -135);
+		table.insert(angles, 135);
+	end;
+
+	for _, angle in angles do
 		if angle == 0 then continue end;
 
 		local direction = CFrame.Angles(0, math.rad(angle), 0):VectorToWorldSpace(goalDirection);
@@ -1006,7 +1022,7 @@ local function chooseSteering(rootPart, target, neighbors, previousAngle)
 			cost += configuration.sideSwitchCost;
 		end;
 
-		if cost < bestCost and isProbeClear(origin, direction, probe) then
+		if cost < bestCost and isProbeClear(origin, direction, probe) and not ResidentDanger.IsBlocked(origin, origin + direction * probe) then
 			bestAngle = angle;
 			bestDirection = direction;
 			bestPenalty = penalty;
@@ -1047,7 +1063,18 @@ local function moveToPoint(humanoid, rootPart, target, arriveDistance)
 			continue;
 		end;
 
-		if flatDistance(rootPart.Position, target) <= arriveDistance then
+		if ResidentDanger.IsInDanger(rootPart.Position) then
+			local escapePoint = ResidentDanger.GetEscapePoint(rootPart.Position, sharedRaycastParams);
+
+			if escapePoint then
+				humanoid:MoveTo(escapePoint);
+				elapsed += runService.Heartbeat:Wait();
+
+				continue;
+			end;
+		end;
+
+		if flatDistance(rootPart.Position, target) <= arriveDistance and not ResidentDanger.IsBlocked(rootPart.Position, target) then
 			humanoid:MoveTo(target);
 
 			return true;
@@ -1058,7 +1085,8 @@ local function moveToPoint(humanoid, rootPart, target, arriveDistance)
 		local neighbors, myIndex = getNeighbors(rootPart, target);
 		local goalDirection = flatten(target - rootPart.Position).Unit;
 		local direction, angle, penalty = chooseSteering(rootPart, target, neighbors, previousAngle);
-		local yielding = penalty > configuration.yieldPenalty
+		local yielding = direction ~= nil
+			and penalty > configuration.yieldPenalty
 			and yieldTime < configuration.yieldTimeout
 			and shouldYield(goalDirection, neighbors, myIndex);
 
@@ -1068,7 +1096,7 @@ local function moveToPoint(humanoid, rootPart, target, arriveDistance)
 
 		previousAngle = angle;
 
-		if yielding then
+		if yielding or not direction then
 			humanoid:MoveTo(rootPart.Position);
 		elseif angle == 0 then
 			humanoid:MoveTo(target);
@@ -1104,6 +1132,9 @@ local function followPath(humanoid, rootPart, target)
 		AgentRadius = configuration.agentRadius,
 		AgentHeight = 5,
 		AgentCanJump = true,
+		Costs = {
+			[ResidentDanger.label] = math.huge,
+		},
 	});
 
 	local success = pcall(function()
@@ -1117,6 +1148,7 @@ local function followPath(humanoid, rootPart, target)
 	for index, waypoint in path:GetWaypoints() do
 		if index == 1 then continue end;
 		if not isWalkerAlive(humanoid, rootPart) then return false end;
+		if ResidentDanger.IsBlocked(rootPart.Position, waypoint.Position) then return false end;
 
 		if waypoint.Action == Enum.PathWaypointAction.Jump then
 			humanoid.Jump = true;
@@ -1138,6 +1170,11 @@ local function walkDirect(humanoid, rootPart, target)
 	for _ = 1, configuration.maxMoveAttempts do
 		if not isWalkerAlive(humanoid, rootPart) then break end;
 		if flatDistance(rootPart.Position, target) <= configuration.arriveDistance then break end;
+		if ResidentDanger.IsInDanger(target) then break end;
+
+		if ResidentDanger.IsBlocked(rootPart.Position, target) then
+			needsPath = true;
+		end;
 
 		if needsPath and followPath(humanoid, rootPart, target) then
 			needsPath = false;
@@ -1148,6 +1185,10 @@ local function walkDirect(humanoid, rootPart, target)
 end;
 
 local function isSpotTaken(resident, spot)
+	if ResidentDanger.IsInDanger(spot) then
+		return true;
+	end;
+
 	for _, other in residents do
 		if other == resident or other.dead or not other.model or not other.model.Parent then continue end;
 
@@ -1781,7 +1822,6 @@ local function shouldWander()
 	return configuration.wanderCategories[TyphoonSimulation.GetLastCategory()] == true;
 end;
 
--- nearest intact building (houses and public buildings alike), preferring home and quieter buildings
 local function pickSafeShelter(resident)
 	local rootPart = resident.model and resident.model:FindFirstChild('HumanoidRootPart');
 
@@ -1799,7 +1839,7 @@ local function pickSafeShelter(resident)
 	local bestScore = math.huge;
 
 	for _, shelter in shelters do
-		if shelter ~= resident.shelter and not isShelterBreached(shelter) then
+		if shelter ~= resident.shelter and not isShelterBreached(shelter) and not ResidentDanger.IsInDanger(shelter.frontPosition) then
 			local score = flatDistance(rootPart.Position, shelter.frontPosition)
 				+ (occupancy[shelter] or 0) * configuration.shelterCrowdPenalty;
 
@@ -2198,6 +2238,7 @@ local function killResident(resident, reason)
 		resident.model:SetAttribute("DeathReason", reason)
 		resident.model:SetAttribute("TotalBodyHealth", 0)
 		resident.model:SetAttribute("Dead", true)
+		resident.model:SetAttribute("Thought", "")
 	end
 
 	resident.dead = true
@@ -2237,8 +2278,6 @@ local function getBleedRate(resident)
 	for _ in resident.detached do
 		rate += configuration.detachBleedPerSecond;
 	end;
-
-	rate += resident.stuckShards * configuration.glassBleedPerSecondPerShard;
 
 	return rate;
 end;
@@ -2522,8 +2561,6 @@ local function handleGlassHit(resident, bodyPart, shard)
 		"Injured",
 		"flying glass"
 	)
-
-	startBleeding(resident);
 
 	local now = os.clock();
 
