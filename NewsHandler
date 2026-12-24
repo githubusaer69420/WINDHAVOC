@@ -14,6 +14,9 @@ local descriptionLabel = newsFrame:WaitForChild('Description');
 local titleLabel = newsFrame:WaitForChild('Title');
 local publishedLabel = newsFrame:WaitForChild('Publishedandwritten');
 
+local backwardButton = newsFrame:WaitForChild('BackwardButton');
+local forwardButton = newsFrame:WaitForChild('ForwardButton');
+
 local openNewsEvent = replicatedStorage:WaitForChild('OpenNews');
 local closeNewsEvent = replicatedStorage:WaitForChild('CloseNews');
 
@@ -29,24 +32,41 @@ local configuration = {
 -- Publish format: 'YYYY-MM-DD'
 local newsTable = {
 	{
-		Title = 'Welcome to WINDHAVOC!',
-		Description = [[I'm SO excited to finally say this: my game, WINDHAVOC, is officially releasing!
+		Title = 'v0.1.0 - Welcome to WINDHAVOC!',
+		Description = [[Welcome to WINDHAVOC!
 
-If you've ever wanted to unleash a hurricane on a city just to see what happens, this one's for you. It's a destruction sandbox that plays in 2D with a 3D city. You pick your storm, hit Spawn Typhoon, and watch the chaos unfold! Roofs rip off, walls give way, power lines go down and debris flies EVERYWHERE. It never gets old (trust me, I've tested it a LOT).
+Get ready to experience the power of nature as you unleash devastating storms upon cities, watch buildings crumble, and witness the incredible destruction that unfolds!
 
-And the town has RESIDENTS now! They come out of their houses, walk to where they're headed, pop inside, and when they're done, they head back out, walk home and go back in. The maps feel so much more alive (which makes that incoming storm feel even MORE dramatic).
+WINDHAVOC is all about storms, destruction, and experimentation. Whether you're creating powerful hurricanes, exploring different maps, or simply watching the chaos unfold, there's plenty to discover!
 
-You start out with the free Typhoon Pack, so you can throw anything from a Tropical Depression to a Category 2 at The Hamlet right away. All that wreckage earns you Destruction Points, which you can spend on Category 3, 4 and even 5 hurricanes, plus bigger maps all the way up to The City. And if you regret buying something, you can refund it for 90% of the price!
+But there's a little history behind this game, too! WINDHAVOC is the new successor to the Typhoon Simulator Trilogy, originally developed by mepoorweh_noo.
 
-I'm not stopping here either. I've got more planned, including the Squall Pack and even BIGGER maps.
+We're constantly working on improving the experience, introducing new features, and making every storm more exciting than the last.
 
-Thank you so much for checking it out. I can't wait to see what you destroy. Go cause some havoc!]],
+A little disclaimer about this announcement: This welcome post was originally created when WINDHAVOC was first being developed, NOT when the game was officially released. It serves as an introduction to the project from its early beginnings.
 
+Thanks for being here, and welcome to WINDHAVOC. Let the havoc begin!]],
 		Image = 'rbxassetid://106791117021697',
-		ImageCaption = 'The aftermath of The Hamlet after a Category 2 Hurricane.',
-		Publish = '2026-12-18',
-		Author = 'Sj0ppiedep0ppie',
-	},
+		ImageCaption = 'The aftermath of Willowmere after a Category 2 Hurricane.',
+		Publish = '2026-11-27',
+		Author = 'mepoorweh_noo';
+	};
+	{
+		Title = 'v1.0.0 - Introducing Sandbox Mode!',
+		Description = [[It's finally here! WINDHAVOC's first official update has arrived, and we're bringing something exciting!
+
+Introducing SANDBOX MODE! You can now create your own maps, explore the maps you've made, and discover premade developer maps created just for you!
+
+We've also made residents smarter, adjusted various text elements, and introduced some general optimizations to improve the overall experience.
+
+This update is all about giving you more freedom to experiment, explore, and enjoy WINDHAVOC in a whole new way!
+
+Have fun building, exploring, and, of course, causing havoc. See you in the next update!]],
+		Image = '',
+		ImageCaption = '',
+		Publish = '2026-12-27',
+		Author = 'Sj0ppiedep0ppie';
+	};
 };
 
 local monthNames = {
@@ -54,16 +74,14 @@ local monthNames = {
 	'July', 'August', 'September', 'October', 'November', 'December',
 };
 
+table.sort(newsTable, function(first, second)
+	return first.Publish < second.Publish;
+end);
+
+local currentIndex = #newsTable;
+
 local function getLatestNews()
-	local latest = nil;
-
-	for _, entry in newsTable do
-		if not latest or entry.Publish > latest.Publish then
-			latest = entry;
-		end;
-	end;
-
-	return latest;
+	return newsTable[#newsTable];
 end;
 
 local function formatPublished(entry)
@@ -92,7 +110,21 @@ local function displayNews(entry)
 	publishedLabel.Text = formatPublished(entry);
 end;
 
-displayNews(getLatestNews());
+local function updateButtons()
+	backwardButton.Visible = currentIndex > 1;
+	forwardButton.Visible = currentIndex < #newsTable;
+end;
+
+local function showNews(index)
+	if not newsTable[index] then return end;
+
+	currentIndex = index;
+
+	displayNews(newsTable[index]);
+	updateButtons();
+end;
+
+showNews(#newsTable);
 
 local function getNewsKey(entry)
 	if not entry then return '' end;
@@ -142,7 +174,7 @@ openNewsEvent.Event:Connect(function()
 	shown = true;
 	busy = true;
 
-	displayNews(getLatestNews());
+	showNews(#newsTable);
 
 	local inTween = slide(onPosition, configuration.inDuration, configuration.inEasingStyle, configuration.inEasingDirection);
 
@@ -168,4 +200,16 @@ returnButton.Activated:Connect(function()
 
 		closeNewsEvent:Fire();
 	end);
+end);
+
+backwardButton.Activated:Connect(function()
+	if busy or not shown then return end;
+
+	showNews(currentIndex - 1);
+end);
+
+forwardButton.Activated:Connect(function()
+	if busy or not shown then return end;
+
+	showNews(currentIndex + 1);
 end);
