@@ -1,0 +1,271 @@
+local runService = game:GetService('RunService');
+
+local ResidentDanger = {};
+
+local configuration = {
+	label = 'ResidentDanger',
+	wireFolderName = 'WireSegments',
+	zoneFolderName = 'DangerZones',
+	residentFolderName = 'Residents',
+	debrisTypeAttribute = 'DebrisType',
+	updateInterval = 0.2,
+	wireRadius = 3.5,
+	verticalRange = 6,
+	groundedHeight = 4,
+	zoneHeight = 8,
+	zoneMaxSpeed = 4,
+	zoneMoveThreshold = 1.5,
+	glassMinSpeed = 18,
+	debrisMinSpeed = 28,
+	debrisRadius = 2.5,
+	debrisMaxRadius = 5,
+	debrisLookAhead = 0.6,
+	sampleSpacing = 1,
+	escapeDistances = {3, 6, 9, 12},
+	escapeDirections = 16,
+};
+
+ResidentDanger.label = configuration.label;
+
+local wireFolders = setmetatable({}, {__mode = 'k'});
+local zones = {};
+local hazards = {};
+local zoneFolder = nil;
+local started = false;
+
+local function flatten(vector)
+	return Vector3.new(vector.X, 0, vector.Z);
+end;
+
+local function getDistance(position, hazard)
+	local line = flatten(hazard.B - hazard.A);
+	local lengthSquared = line:Dot(line);
+	local alpha = 0;
+
+	if lengthSquared > 0.001 then
+		alpha = math.clamp(flatten(position - hazard.A):Dot(line) / lengthSquared, 0, 1);
+	end;
+
+	local closest = hazard.A:Lerp(hazard.B, alpha);
+
+	if math.abs(closest.Y - position.Y) > configuration.verticalRange then
+		return math.huge;
+	end;
+
+	return flatten(position - closest).Magnitude;
+end;
+
+function ResidentDanger.IsInDanger(position)
+	for _, hazard in hazards do
+		if getDistance(position, hazard) < hazard.Radius then
+			return true;
+		end;
+	end;
+
+	return false;
+end;
+
+function ResidentDanger.IsBlocked(fromPosition, toPosition)
+	if #hazards == 0 then return false end;
+
+	local steps = math.max(math.ceil(flatten(toPosition - fromPosition).Magnitude / configuration.sampleSpacing), 1);
+
+	for _, hazard in hazards do
+		local startDistance = getDistance(fromPosition, hazard);
+
+		for index = 1, steps do
+			local distance = getDistance(fromPosition:Lerp(toPosition, index / steps), hazard);
+
+			if distance < hazard.Radius and distance < startDistance - 0.05 then
+				return true;
+			end;
+		end;
+	end;
+
+	return false;
+end;
+
+function ResidentDanger.GetEscapePoint(position, params)
+	for _, radius in configuration.escapeDistances do
+		for index = 1, configuration.escapeDirections do
+			local angle = index / configuration.escapeDirections * math.pi * 2;
+			local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * radius;
+			local point = position + offset;
+
+			if not ResidentDanger.IsInDanger(point) and not workspace:Raycast(position, offset, params) then
+				return point;
+			end;
+		end;
+	end;
+
+	return nil;
+end;
+
+local function trackFolder(instance)
+	if instance:IsA('Folder') and instance.Name == configuration.wireFolderName then
+		wireFolders[instance] = true;
+	end;
+end;
+
+local function isGrounded(segment)
+	local ignoreList = {zoneFolder};
+	local residentFolder = workspace:FindFirstChild(configuration.residentFolderName);
+
+	if residentFolder then
+		table.insert(ignoreList, residentFolder);
+	end;
+
+	for folder in wireFolders do
+		table.insert(ignoreList, folder);
+	end;
+
+	local params = RaycastParams.new();
+
+	params.FilterType = Enum.RaycastFilterType.Exclude;
+	params.RespectCanCollide = true;
+	params.FilterDescendantsInstances = ignoreList;
+
+	return workspace:Raycast(segment.Position, Vector3.new(0, -configuration.groundedHeight, 0), params) ~= nil;
+end;
+
+local function createZone()
+	local zone = Instance.new('Part');
+
+	zone.Name = 'DangerZone';
+	zone.Anchored = true;
+	zone.CanCollide = false;
+	zone.CanTouch = false;
+	zone.CanQuery = false;
+	zone.CastShadow = false;
+	zone.Transparency = 1;
+
+	local modifier = Instance.new('PathfindingModifier');
+
+	modifier.Label = configuration.label;
+	modifier.Parent = zone;
+
+	return zone;
+end;
+
+local function updateZone(segment, pointA, pointB)
+	local middle = (pointA + pointB) / 2;
+	local line = flatten(pointB - pointA);
+	local zone = zones[segment];
+	local size = Vector3.new(
+		configuration.wireRadius * 2,
+		configuration.zoneHeight,
+		line.Magnitude + configuration.wireRadius * 2
+	);
+
+	if zone and (zone.Position - middle).Magnitude < configuration.zoneMoveThreshold and (zone.Size - size).Magnitude < configuration.zoneMoveThreshold then
+		return;
+	end;
+
+	if not zone then
+		zone = createZone();
+		zones[segment] = zone;
+	end;
+
+	zone.Size = size;
+	zone.CFrame = line.Magnitude > 0.05 and CFrame.lookAt(middle, middle + line) or CFrame.new(middle);
+	zone.Parent = zoneFolder;
+end;
+
+local function scanWires(found, zoned)
+	for folder in wireFolders do
+		if not folder:IsDescendantOf(workspace) then continue end;
+
+		for _, segment in folder:GetChildren() do
+			if not segment:IsA('BasePart') or segment.Anchored then continue end;
+
+			local half = segment.CFrame.RightVector * segment.Size.X / 2;
+			local pointA = segment.Position - half;
+			local pointB = segment.Position + half;
+
+			table.insert(found, {
+				A = pointA,
+				B = pointB,
+				Radius = configuration.wireRadius,
+			});
+
+			if segment.AssemblyLinearVelocity.Magnitude <= configuration.zoneMaxSpeed and isGrounded(segment) then
+				zoned[segment] = true;
+				updateZone(segment, pointA, pointB);
+			end;
+		end;
+	end;
+end;
+
+local function scanDebris(found)
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+	local debrisFolder = currentMap and currentMap:FindFirstChild('Debris');
+
+	if not debrisFolder then return end;
+
+	for _, part in debrisFolder:GetDescendants() do
+		if not part:IsA('BasePart') or part.Anchored then continue end;
+
+		local debrisType = part:GetAttribute(configuration.debrisTypeAttribute);
+
+		if not debrisType then continue end;
+
+		local velocity = part.AssemblyLinearVelocity;
+		local minSpeed = debrisType == 'Glass' and configuration.glassMinSpeed or configuration.debrisMinSpeed;
+
+		if velocity.Magnitude < minSpeed then continue end;
+
+		local size = math.max(part.Size.X, part.Size.Y, part.Size.Z) / 2;
+
+		table.insert(found, {
+			A = part.Position,
+			B = part.Position + velocity * configuration.debrisLookAhead,
+			Radius = math.clamp(size, configuration.debrisRadius, configuration.debrisMaxRadius),
+		});
+	end;
+end;
+
+local function update()
+	local found = {};
+	local zoned = {};
+
+	scanWires(found, zoned);
+	scanDebris(found);
+
+	for segment, zone in zones do
+		if not zoned[segment] then
+			zone:Destroy();
+			zones[segment] = nil;
+		end;
+	end;
+
+	hazards = found;
+end;
+
+function ResidentDanger.Start()
+	if started then return end;
+
+	started = true;
+
+	zoneFolder = Instance.new('Folder');
+	zoneFolder.Name = configuration.zoneFolderName;
+	zoneFolder.Parent = workspace;
+
+	for _, descendant in workspace:GetDescendants() do
+		trackFolder(descendant);
+	end;
+
+	workspace.DescendantAdded:Connect(trackFolder);
+
+	local accumulator = 0;
+
+	runService.Heartbeat:Connect(function(deltaTime)
+		accumulator += deltaTime;
+
+		if accumulator < configuration.updateInterval then return end;
+
+		accumulator = 0;
+		update();
+	end);
+end;
+
+return ResidentDanger;
