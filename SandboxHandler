@@ -1,0 +1,100 @@
+
+local tweenService = game:GetService('TweenService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+
+local mainMenuGui = script.Parent;
+local sandboxFrame = mainMenuGui:WaitForChild('SandboxFrame');
+local returnButton = sandboxFrame:WaitForChild('ReturnButton');
+
+local openSandboxEvent = replicatedStorage:WaitForChild('OpenSandbox');
+local closeSandboxEvent = replicatedStorage:WaitForChild('CloseSandbox');
+
+local configuration = {
+	openDuration = 0.9,
+	openEasingStyle = Enum.EasingStyle.Quint,
+	openEasingDirection = Enum.EasingDirection.Out,
+	closeDuration = 0.7,
+	closeEasingStyle = Enum.EasingStyle.Cubic,
+	closeEasingDirection = Enum.EasingDirection.InOut,
+};
+
+local originalPosition = sandboxFrame.Position;
+
+local offscreenPosition = UDim2.new(
+	originalPosition.X.Scale + 1,
+	originalPosition.X.Offset,
+	originalPosition.Y.Scale,
+	originalPosition.Y.Offset
+);
+
+local activeTween = nil;
+local transitioning = false;
+
+sandboxFrame.Visible = false;
+sandboxFrame.Position = offscreenPosition;
+
+local function openSandbox()
+	if transitioning then return end;
+
+	transitioning = true;
+
+	if activeTween then
+		activeTween:Cancel();
+	end;
+
+	sandboxFrame.Position = offscreenPosition;
+	sandboxFrame.Visible = true;
+
+	activeTween = tweenService:Create(
+		sandboxFrame,
+		TweenInfo.new(
+			configuration.openDuration,
+			configuration.openEasingStyle,
+			configuration.openEasingDirection
+		),
+		{
+			Position = originalPosition,
+		}
+	);
+
+	activeTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		transitioning = false;
+	end);
+
+	activeTween:Play();
+end;
+
+local function closeSandbox()
+	if transitioning or not sandboxFrame.Visible then return end;
+
+	transitioning = true;
+
+	activeTween = tweenService:Create(
+		sandboxFrame,
+		TweenInfo.new(
+			configuration.closeDuration,
+			configuration.closeEasingStyle,
+			configuration.closeEasingDirection
+		),
+		{
+			Position = offscreenPosition,
+		}
+	);
+
+	activeTween.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		sandboxFrame.Visible = false;
+		transitioning = false;
+
+		closeSandboxEvent:Fire();
+	end);
+
+	activeTween:Play();
+end;
+
+openSandboxEvent.Event:Connect(openSandbox);
+
+returnButton.Activated:Connect(closeSandbox);
