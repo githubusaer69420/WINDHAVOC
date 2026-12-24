@@ -1,0 +1,209 @@
+
+local tweenService = game:GetService('TweenService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+
+local mainMenuGui = script.Parent;
+
+local sandboxFrame = mainMenuGui:WaitForChild('SandboxFrame');
+local sandboxModeFrame = mainMenuGui:WaitForChild('SandboxModeFrame');
+
+local sandboxModeButton = sandboxFrame:WaitForChild('SandboxMode'):WaitForChild('TextButton');
+local returnButton = sandboxModeFrame:WaitForChild('ReturnButton');
+
+local cameraPart = workspace:WaitForChild('CameraPart');
+local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
+
+local configuration = {
+	frameOutDuration = 0.65,
+	frameInDuration = 0.7,
+	modeInDuration = 0.85,
+	modeOutDuration = 0.65,
+	cameraDuration = 2,
+
+	cameraHeight = 45,
+	cameraOrientation = Vector3.new(-7.5, 180, 0),
+};
+
+local sandboxOriginalPosition = sandboxFrame.Position;
+local modeOriginalPosition = sandboxModeFrame.Position;
+local originalCameraCFrame = nil;
+
+local sandboxOffscreenPosition = UDim2.new(
+	sandboxOriginalPosition.X.Scale + 1,
+	sandboxOriginalPosition.X.Offset,
+	sandboxOriginalPosition.Y.Scale,
+	sandboxOriginalPosition.Y.Offset
+);
+
+local modeOffscreenPosition = UDim2.new(
+	modeOriginalPosition.X.Scale,
+	modeOriginalPosition.X.Offset,
+	modeOriginalPosition.Y.Scale - 1,
+	modeOriginalPosition.Y.Offset
+);
+
+local transitioning = false;
+local sandboxModeOpen = false;
+
+local function tween(object, duration, style, direction, properties)
+	local animation = tweenService:Create(
+		object,
+		TweenInfo.new(duration, style, direction),
+		properties
+	);
+
+	animation:Play();
+
+	return animation.Completed:Wait();
+end;
+
+local function moveCameraUp()
+	originalCameraCFrame = cameraPart.CFrame;
+
+	cameraControlEvent:Fire(false);
+
+	local position = cameraPart.Position;
+
+	local targetCFrame = CFrame.new(
+		position.X,
+		configuration.cameraHeight,
+		position.Z
+	) * CFrame.fromOrientation(
+		math.rad(configuration.cameraOrientation.X),
+		math.rad(configuration.cameraOrientation.Y),
+		math.rad(configuration.cameraOrientation.Z)
+	);
+
+	return tween(
+		cameraPart,
+		configuration.cameraDuration,
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.InOut,
+		{
+			CFrame = targetCFrame,
+		}
+	);
+end;
+
+local function moveCameraDown()
+	if not originalCameraCFrame then return end;
+
+	return tween(
+		cameraPart,
+		configuration.cameraDuration,
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.InOut,
+		{
+			CFrame = originalCameraCFrame,
+		}
+	);
+end;
+
+local function openSandboxMode()
+	if transitioning or sandboxModeOpen then return end;
+
+	transitioning = true;
+
+	local frameState = tween(
+		sandboxFrame,
+		configuration.frameOutDuration,
+		Enum.EasingStyle.Quint,
+		Enum.EasingDirection.In,
+		{
+			Position = sandboxOffscreenPosition,
+		}
+	);
+
+	if frameState ~= Enum.PlaybackState.Completed then
+		transitioning = false;
+		return;
+	end;
+
+	sandboxFrame.Visible = false;
+
+	local cameraState = moveCameraUp();
+
+	if cameraState ~= Enum.PlaybackState.Completed then
+		transitioning = false;
+		return;
+	end;
+
+	sandboxModeFrame.Position = modeOffscreenPosition;
+	sandboxModeFrame.Visible = true;
+
+	local modeState = tween(
+		sandboxModeFrame,
+		configuration.modeInDuration,
+		Enum.EasingStyle.Quint,
+		Enum.EasingDirection.Out,
+		{
+			Position = modeOriginalPosition,
+		}
+	);
+
+	if modeState ~= Enum.PlaybackState.Completed then
+		transitioning = false;
+		return;
+	end;
+
+	sandboxModeOpen = true;
+	transitioning = false;
+end;
+
+local function closeSandboxMode()
+	if transitioning or not sandboxModeOpen then return end;
+
+	transitioning = true;
+
+	local modeState = tween(
+		sandboxModeFrame,
+		configuration.modeOutDuration,
+		Enum.EasingStyle.Quint,
+		Enum.EasingDirection.In,
+		{
+			Position = modeOffscreenPosition,
+		}
+	);
+
+	if modeState ~= Enum.PlaybackState.Completed then
+		transitioning = false;
+		return;
+	end;
+
+	sandboxModeFrame.Visible = false;
+
+	local cameraState = moveCameraDown();
+
+	if cameraState ~= Enum.PlaybackState.Completed then
+		transitioning = false;
+		return;
+	end;
+
+	sandboxFrame.Position = sandboxOffscreenPosition;
+	sandboxFrame.Visible = true;
+
+	local frameState = tween(
+		sandboxFrame,
+		configuration.frameInDuration,
+		Enum.EasingStyle.Quint,
+		Enum.EasingDirection.Out,
+		{
+			Position = sandboxOriginalPosition,
+		}
+	);
+
+	if frameState ~= Enum.PlaybackState.Completed then
+		transitioning = false;
+		return;
+	end;
+
+	originalCameraCFrame = nil;
+	sandboxModeOpen = false;
+	transitioning = false;
+end;
+
+sandboxModeButton.Activated:Connect(openSandboxMode);
+returnButton.Activated:Connect(closeSandboxMode);
+
+sandboxModeFrame.Visible = false;
+sandboxModeFrame.Position = modeOffscreenPosition;
