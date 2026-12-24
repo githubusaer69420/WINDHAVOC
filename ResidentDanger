@@ -20,7 +20,7 @@ local configuration = {
 	debrisRadius = 2.5,
 	debrisMaxRadius = 5,
 	debrisLookAhead = 0.6,
-	sampleSpacing = 1,
+	sampleSpacing = 0.5,
 	escapeDistances = {3, 6, 9, 12},
 	escapeDirections = 16,
 };
@@ -128,24 +128,30 @@ local function isGrounded(segment)
 	return workspace:Raycast(segment.Position, Vector3.new(0, -configuration.groundedHeight, 0), params) ~= nil;
 end;
 
+
 local function createZone()
 	local zone = Instance.new('Part');
 
 	zone.Name = 'DangerZone';
 	zone.Anchored = true;
 	zone.CanCollide = false;
-	zone.CanTouch = false;
-	zone.CanQuery = false;
+
+	-- Required for reliable PathfindingModifier recognition.
+	zone.CanTouch = true;
+	zone.CanQuery = true;
+
 	zone.CastShadow = false;
 	zone.Transparency = 1;
 
 	local modifier = Instance.new('PathfindingModifier');
 
 	modifier.Label = configuration.label;
+	modifier.PassThrough = false;
 	modifier.Parent = zone;
 
 	return zone;
 end;
+
 
 local function updateZone(segment, pointA, pointB)
 	local middle = (pointA + pointB) / 2;
