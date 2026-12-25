@@ -158,12 +158,8 @@ local menuFrames = {
 local originalPositions = {};
 local activeTweens = {};
 
-local menuOnPosition = UDim2.new(
-	mainMenuFrame.Position.X.Scale + 1,
-	mainMenuFrame.Position.X.Offset,
-	mainMenuFrame.Position.Y.Scale,
-	mainMenuFrame.Position.Y.Offset
-);
+mainMenuGui.ResetOnSpawn = false;
+local menuOnPosition = mainMenuFrame.Position;
 
 local menuOffPosition = UDim2.new(
 	menuOnPosition.X.Scale - 1,
@@ -198,6 +194,10 @@ for _, frame in menuFrames do
 	originalPositions[frame] = frame.Position;
 	activeTweens[frame] = {};
 end;
+
+task.spawn(require(script:WaitForChild('MenuIntro')), mainMenuFrame, {
+	playFrame, shopFrame, changelogFrame, sandboxFrameButton, settingsFrame,
+});
 
 local function cancelTweens(frame)
 	for _, tween in activeTweens[frame] do
@@ -267,7 +267,7 @@ local function slideMenu(goalPosition)
 end;
 
 local function startMenuMusic()
-	if playStarted then return end;
+	if playStarted or not player:GetAttribute('IntroDone') then return end;
 
 	SoundModule.PlayMusic('MainMenu', {
 		key = 'MainMenu',
@@ -275,6 +275,8 @@ local function startMenuMusic()
 		soundGroupName = 'Music',
 	});
 end;
+
+player:GetAttributeChangedSignal('IntroDone'):Connect(startMenuMusic);
 
 local function stopMenuMusic()
 	SoundModule.StopMusic('MainMenu', menuMusicConfiguration.fadeOutDuration);
@@ -828,13 +830,13 @@ end;
 
 for _, frame in menuFrames do
 	frame.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement then
+		if input.UserInputType == Enum.UserInputType.MouseMovement and player:GetAttribute('IntroDone') then
 			onHover(frame);
 		end;
 	end);
 
 	frame.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement then
+		if input.UserInputType == Enum.UserInputType.MouseMovement and player:GetAttribute('IntroDone') then
 			returnHover(frame);
 		end;
 	end);
