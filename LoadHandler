@@ -18,46 +18,6 @@ loadingScreen.Parent = playerGui;
 loadingScreen.DisplayOrder = 10000;
 loadingScreen.Enabled = true;
 
-local mainMenuFrame;
-
-while not mainMenuFrame do
-	for _, descendant in ipairs(playerGui:GetDescendants()) do
-		if descendant.Name == "MainMenu" and descendant:IsA("GuiObject") then
-			mainMenuFrame = descendant;
-			break;
-		end;
-	end;
-
-	if not mainMenuFrame then
-		playerGui.DescendantAdded:Wait();
-	end;
-end;
-
-local mainMenuOnPosition = mainMenuFrame.Position;
-
-local mainMenuOffPosition = UDim2.new(
-	mainMenuOnPosition.X.Scale - 1,
-	mainMenuOnPosition.X.Offset,
-	mainMenuOnPosition.Y.Scale,
-	mainMenuOnPosition.Y.Offset
-);
-
-mainMenuFrame.Position = mainMenuOffPosition;
-
-local function tweenMainMenu(position, duration, easingStyle, easingDirection)
-	local tween = tweenService:Create(
-		mainMenuFrame,
-		TweenInfo.new(duration, easingStyle, easingDirection),
-		{
-			Position = position,
-		}
-	);
-
-	tween:Play();
-
-	return tween;
-end;
-
 replicatedFirst:RemoveDefaultLoadingScreen();
 local joiningLoad = loadingScreen:WaitForChild('JoiningLoad');
 local stormFact = joiningLoad:WaitForChild('StormFact');
@@ -389,6 +349,9 @@ skipButton.MouseButton1Click:Connect(function()
 	tweenSkipButton(1, 1, 1);
 end);
 
+local rotationTween;
+local rotationDirection = -1;
+
 updateLoadingProgress(0);
 
 task.spawn(function()
@@ -477,20 +440,84 @@ task.spawn(function()
 		updateLoadingProgress(1);
 	end;
 
-	if loadingScreen and loadingScreen.Parent then
-		loadingScreen:Destroy();
+	if not skipRequested then
+		SoundModule.StopMusic('Loading', 1.5);
 	end;
 
-	if mainMenuFrame and mainMenuFrame.Parent then
-		local menuInTween = tweenMainMenu(
-			mainMenuOnPosition,
-			0.9,
-			Enum.EasingStyle.Quint,
-			Enum.EasingDirection.Out
-		);
+	while not rotationTween do task.wait(); end;
 
-		menuInTween.Completed:Wait();
+	local title = getRequiredDescendant(loadingScreen, 'Title');
+	local loadingImage = getRequiredDescendant(loadingScreen, 'Image');
+	
+	player:SetAttribute('LoadTitlePosition', title.AbsolutePosition);
+	player:SetAttribute('LoadTitleSize', title.AbsoluteSize);
+	player:SetAttribute('LoadImagePosition', loadingImage.AbsolutePosition);
+	player:SetAttribute('LoadImageSize', loadingImage.AbsoluteSize);
+	player:SetAttribute('LoadImageRotation', loadingImage.Rotation);
+	player:SetAttribute('LoadRotationDuration', configuration.rotationDuration);
+	player:SetAttribute('LoadRotationDegrees', configuration.rotationDegreesPerCycle * rotationDirection);
+	player:SetAttribute('LoadingFinished', true);
+
+	task.wait(0.1); -- let the menu line up while it's still covered
+
+	local backgroundFade = TweenInfo.new(1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut);
+	local imageFade = TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut);
+
+	local function fadeOut(object, fadeInfo)
+		local goal = {};
+
+		if object:IsA('GuiObject') then
+			goal.BackgroundTransparency = 1;
+		end;
+
+		if object:IsA('TextLabel') or object:IsA('TextButton') then
+			goal.TextTransparency = 1;
+			goal.TextStrokeTransparency = 1;
+		elseif object:IsA('ImageLabel') or object:IsA('ImageButton') then
+			goal.ImageTransparency = 1;
+		elseif object:IsA('UIStroke') then
+			goal.Transparency = 1;
+		end;
+
+		if next(goal) then
+			tweenService:Create(object, fadeInfo, goal):Play();
+		end;
 	end;
+
+	local function isPartOfImage(object)
+		return object == loadingImage or object:IsDescendantOf(loadingImage);
+	end;
+	
+	local function isPartOfSkyline(object)
+		local skyline = loadingScreen:FindFirstChild('Skyline', true);
+
+		if not skyline then
+			return false;
+		end;
+
+		return object == skyline or object:IsDescendantOf(skyline);
+	end;
+	
+	local function fadeOutExceptSkyline(root, fadeInfo)
+		for _, object in ipairs(root:GetDescendants()) do
+			if not isPartOfSkyline(object) and not isPartOfImage(object) then
+				fadeOut(object, fadeInfo);
+			end;
+		end;
+	end;
+
+	fadeOutExceptSkyline(loadingScreen, backgroundFade);
+
+	task.wait(backgroundFade.Time);
+
+	fadeOut(loadingImage, imageFade);
+
+	for _, object in ipairs(loadingImage:GetDescendants()) do
+		fadeOut(object, imageFade);
+	end;
+
+	task.wait(imageFade.Time);
+	loadingScreen:Destroy();
 end);
 
 local image = getRequiredDescendant(loadingScreen, 'Image');
@@ -510,8 +537,8 @@ else
 	warn('Unable to determine player country for loading-screen rotation; using Northern Hemisphere direction:', countryCode);
 end;
 
-local rotationDirection = isSouthernHemisphere and 1 or -1;
-local rotationTween = tweenService:Create(
+rotationDirection = isSouthernHemisphere and 1 or -1;
+rotationTween = tweenService:Create(
 	image,
 	TweenInfo.new(configuration.rotationDuration, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false),
 	{
