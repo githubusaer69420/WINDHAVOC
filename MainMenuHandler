@@ -79,6 +79,13 @@ local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
 local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
 local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
 
+local SoundModule = require(replicatedStorage:WaitForChild('SoundService'));
+
+local menuMusicConfiguration = {
+	fadeInDuration = 2;
+	fadeOutDuration = 1.5;
+};
+
 local openShopEvent = replicatedStorage:WaitForChild('OpenShop');
 local closeShopEvent = replicatedStorage:WaitForChild('CloseShop');
 
@@ -151,7 +158,13 @@ local menuFrames = {
 local originalPositions = {};
 local activeTweens = {};
 
-local menuOnPosition = mainMenuFrame.Position;
+local menuOnPosition = UDim2.new(
+	mainMenuFrame.Position.X.Scale + 1,
+	mainMenuFrame.Position.X.Offset,
+	mainMenuFrame.Position.Y.Scale,
+	mainMenuFrame.Position.Y.Offset
+);
+
 local menuOffPosition = UDim2.new(
 	menuOnPosition.X.Scale - 1,
 	menuOnPosition.X.Offset,
@@ -253,6 +266,20 @@ local function slideMenu(goalPosition)
 	return menuTween;
 end;
 
+local function startMenuMusic()
+	if playStarted then return end;
+
+	SoundModule.PlayMusic('MainMenu', {
+		key = 'MainMenu',
+		fadeInDuration = menuMusicConfiguration.fadeInDuration,
+		soundGroupName = 'Music',
+	});
+end;
+
+local function stopMenuMusic()
+	SoundModule.StopMusic('MainMenu', menuMusicConfiguration.fadeOutDuration);
+end;
+
 local shopOpen = false;
 local newsOpen = false;
 local settingsOpen = false;
@@ -344,6 +371,7 @@ local function startPlay()
 	if playStarted then return end;
 
 	playStarted = true;
+	task.spawn(stopMenuMusic);
 
 	if cameraTween then
 		cameraTween:Cancel();
@@ -786,6 +814,7 @@ local function returnToMenu()
 				if slideState ~= Enum.PlaybackState.Completed then return end;
 
 				playStarted = false;
+				startMenuMusic();
 			end);
 		end);
 	end);
@@ -819,6 +848,16 @@ loadedMapId = initialMap and initialMap.Name or nil;
 mapSelector.Visible = false;
 
 setMenuCamera();
+
+mainMenuFrame:GetPropertyChangedSignal('Position'):Connect(function()
+	if mainMenuFrame.Position == menuOnPosition and not playStarted then
+		startMenuMusic();
+	end;
+end);
+
+if mainMenuFrame.Position == menuOnPosition then
+	startMenuMusic();
+end;
 
 returnToMenuEvent.Event:Connect(returnToMenu);
 
