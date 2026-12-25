@@ -9,10 +9,32 @@ local sandboxModeFrame = mainMenuGui:WaitForChild('SandboxModeFrame');
 
 local sandboxModeButton = sandboxFrame:WaitForChild('SandboxMode'):WaitForChild('TextButton');
 local returnButton = sandboxModeFrame:WaitForChild('ReturnButton');
+local toolbar = sandboxModeFrame:WaitForChild('Toolbar');
+local spawnButton = toolbar:WaitForChild('Spawn');
+local spawnMenu = sandboxModeFrame:WaitForChild('SpawnMenu');
+local spawnMenuReturnButton = spawnMenu:WaitForChild('ReturnButton');
 
-local cameraPart = workspace:WaitForChild('CameraPart');
-local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
+local toolbarButtonNames = {
+	'Settings',
+	'SimulateStorm',
+	'Spawn',
+	'Stats',
+};
 
+local selectedToolbarColor = Color3.fromRGB(79, 179, 255);
+local selectedToolbarTextColor = Color3.fromRGB(0, 0, 0);
+local toolbarSelectionTweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+local selectedToolbarButton = nil;
+local toolbarButtonStates = {};
+local spawnMenuOriginalPosition = spawnMenu.Position;
+local spawnMenuOffscreenPosition = UDim2.new(
+	spawnMenuOriginalPosition.X.Scale + 1,
+	spawnMenuOriginalPosition.X.Offset,
+	spawnMenuOriginalPosition.Y.Scale,
+	spawnMenuOriginalPosition.Y.Offset
+);
+local spawnMenuTween = nil;
+local spawnMenuTweenGeneration = 0;
 local configuration = {
 	frameOutDuration = 0.65,
 	frameInDuration = 0.7,
@@ -23,6 +45,122 @@ local configuration = {
 	cameraHeight = 45,
 	cameraOrientation = Vector3.new(-7.5, 180, 0),
 };
+
+local function setSpawnMenuShown(shown)
+	if not shown and not spawnMenu.Visible and not spawnMenuTween then return end;
+
+	spawnMenuTweenGeneration += 1;
+
+	local generation = spawnMenuTweenGeneration;
+
+	if spawnMenuTween then
+		spawnMenuTween:Cancel();
+	end;
+
+	if shown then
+		spawnMenu.Visible = true;
+	end;
+
+	local animation = tweenService:Create(
+		spawnMenu,
+		TweenInfo.new(
+			shown and configuration.modeInDuration or configuration.modeOutDuration,
+			Enum.EasingStyle.Quint,
+			shown and Enum.EasingDirection.Out or Enum.EasingDirection.In
+		),
+		{
+			Position = shown and spawnMenuOriginalPosition or spawnMenuOffscreenPosition,
+		}
+	);
+
+	spawnMenuTween = animation;
+
+	animation.Completed:Connect(function(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+		if spawnMenuTweenGeneration ~= generation or spawnMenuTween ~= animation then return end;
+
+		if not shown and selectedToolbarButton ~= spawnButton then
+			spawnMenu.Visible = false;
+		end;
+
+		spawnMenuTween = nil;
+	end);
+
+	animation:Play();
+end;
+
+spawnMenu.Visible = false;
+spawnMenu.Position = spawnMenuOffscreenPosition;
+
+local function updateToolbarSelection()
+	for toolbarButton, buttonState in toolbarButtonStates do
+		for _, activeTween in buttonState.Tweens do
+			activeTween:Cancel();
+		end;
+
+		buttonState.Tweens = {};
+
+		local selected = toolbarButton == selectedToolbarButton;
+		local buttonTween = tweenService:Create(buttonState.Button, toolbarSelectionTweenInfo, {
+			BackgroundColor3 = selected and selectedToolbarColor or buttonState.BackgroundColor3,
+			BackgroundTransparency = selected and 0 or buttonState.BackgroundTransparency,
+		});
+		local strokeTween = tweenService:Create(buttonState.Stroke, toolbarSelectionTweenInfo, {
+			Color = selected and selectedToolbarColor or buttonState.StrokeColor,
+		});
+		local textTween = tweenService:Create(buttonState.TextLabel, toolbarSelectionTweenInfo, {
+			TextColor3 = selected and selectedToolbarTextColor or buttonState.TextColor3,
+		});
+
+		buttonState.Tweens = {buttonTween, strokeTween, textTween};
+
+		for _, visualTween in buttonState.Tweens do
+			visualTween:Play();
+		end;
+	end;
+end;
+
+for _, buttonName in toolbarButtonNames do
+	local button = toolbar:WaitForChild(buttonName);
+	local textLabel = button:WaitForChild('TextLabel');
+	local stroke = button:FindFirstChildOfClass('UIStroke');
+
+	assert(stroke, buttonName .. ' toolbar button is missing a UIStroke');
+
+	local state = {
+		Button = button,
+		TextLabel = textLabel,
+		Stroke = stroke,
+		BackgroundColor3 = button.BackgroundColor3,
+		BackgroundTransparency = button.BackgroundTransparency,
+		StrokeColor = stroke.Color,
+		TextColor3 = textLabel.TextColor3,
+		Tweens = {},
+	};
+
+	toolbarButtonStates[button] = state;
+
+	button.Activated:Connect(function()
+		if selectedToolbarButton == button then return end;
+
+		selectedToolbarButton = button;
+		updateToolbarSelection();
+
+		setSpawnMenuShown(button == spawnButton);
+	end);
+end;
+
+spawnMenuReturnButton.Activated:Connect(function()
+	if selectedToolbarButton == spawnButton then
+		selectedToolbarButton = nil;
+		updateToolbarSelection();
+	end;
+
+	setSpawnMenuShown(false);
+end);
+
+local cameraPart = workspace:WaitForChild('CameraPart');
+local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
 
 local sandboxOriginalPosition = sandboxFrame.Position;
 local modeOriginalPosition = sandboxModeFrame.Position;
@@ -148,12 +286,14 @@ local function openSandboxMode()
 
 	sandboxModeOpen = true;
 	transitioning = false;
+	cameraControlEvent:Fire(true);
 end;
 
 local function closeSandboxMode()
 	if transitioning or not sandboxModeOpen then return end;
 
 	transitioning = true;
+	cameraControlEvent:Fire(false);
 
 	local modeState = tween(
 		sandboxModeFrame,
