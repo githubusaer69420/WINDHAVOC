@@ -2,9 +2,12 @@ local SoundService = {};
 
 local soundService = game:GetService('SoundService');
 local debris = game:GetService('Debris');
+local tweenService = game:GetService('TweenService');
 
 local random = Random.new();
 local soundsFolder = script:WaitForChild('Sounds');
+local musicFolder = script:WaitForChild('Music');
+local activeMusic = {};
 
 local activeSounds = 0;
 
@@ -58,7 +61,11 @@ end;
 local function resolveSoundGroup(soundGroupName)
 	if typeof(soundGroupName) ~= 'string' then return nil end;
 
-	return soundService:FindFirstChild('Master'):FindFirstChild(soundGroupName);
+	local masterGroup = soundService:FindFirstChild('Master');
+
+	if not masterGroup then return nil end;
+
+	return masterGroup:FindFirstChild(soundGroupName);
 end;
 
 function SoundService.PlaySoundAtPosition(partCategory, position, soundGroupName)
@@ -167,6 +174,123 @@ function SoundService.PlaySoundByName(partCategory, soundName, parent, soundGrou
 	end);
 
 	return clone;
+end;
+
+function SoundService.PlayMusic(folderName, options)
+	options = options or {};
+
+	local folder = musicFolder:FindFirstChild(folderName);
+
+	if not folder then
+		warn('SoundService: Music folder not found: ' .. folderName);
+		return nil;
+	end;
+
+	local tracks = {};
+
+	for _, child in folder:GetChildren() do
+		if child:IsA('Sound') then
+			table.insert(tracks, child);
+		end;
+	end;
+
+	if #tracks == 0 then
+		warn('SoundService: No music tracks found in ' .. folderName);
+		return nil;
+	end;
+
+	local key = options.key or folderName;
+	local previous = activeMusic[key];
+
+	if previous then
+		if previous.Tween then
+			previous.Tween:Cancel();
+		end;
+
+		previous.Sound:Stop();
+		previous.Sound:Destroy();
+		activeMusic[key] = nil;
+	end;
+
+	local selectedTrack = tracks[random:NextInteger(1, #tracks)];
+	local music = selectedTrack:Clone();
+	local targetVolume = options.volume or selectedTrack.Volume;
+	local fadeDuration = options.fadeInDuration or 0;
+	local soundGroup = resolveSoundGroup(options.soundGroupName or 'Music');
+
+	music.Looped = options.looped ~= false;
+	music.Volume = fadeDuration > 0 and 0 or targetVolume;
+
+	if soundGroup then
+		music.SoundGroup = soundGroup;
+	end;
+
+	music.Parent = soundService;
+	music:Play();
+
+	local entry = {
+		Sound = music,
+		Tween = nil,
+	};
+
+	activeMusic[key] = entry;
+
+	if fadeDuration > 0 then
+		entry.Tween = tweenService:Create(
+			music,
+			TweenInfo.new(fadeDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				Volume = targetVolume,
+			}
+		);
+
+		entry.Tween:Play();
+	end;
+
+	return music;
+end;
+
+function SoundService.StopMusic(key, fadeDuration)
+	local entry = activeMusic[key];
+
+	if not entry then return end;
+
+	if entry.Tween then
+		entry.Tween:Cancel();
+		entry.Tween = nil;
+	end;
+
+	if fadeDuration and fadeDuration > 0 then
+		local fadeTween = tweenService:Create(
+			entry.Sound,
+			TweenInfo.new(fadeDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				Volume = 0,
+			}
+		);
+
+		entry.Tween = fadeTween;
+		fadeTween:Play();
+		fadeTween.Completed:Wait();
+	end;
+
+	if activeMusic[key] == entry then
+		entry.Sound:Stop();
+		entry.Sound:Destroy();
+		activeMusic[key] = nil;
+	end;
+end;
+
+function SoundService.StopAllMusic(fadeDuration)
+	local keys = {};
+
+	for key in activeMusic do
+		table.insert(keys, key);
+	end;
+
+	for _, key in keys do
+		task.spawn(SoundService.StopMusic, key, fadeDuration);
+	end;
 end;
 
 return SoundService;
