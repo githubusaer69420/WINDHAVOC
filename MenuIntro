@@ -1,0 +1,108 @@
+-- ModuleScript named "MenuIntro", parented to the main menu LocalScript
+local tweenService = game:GetService('TweenService');
+local players = game:GetService('Players');
+
+local player = players.LocalPlayer;
+
+local introConfiguration = {
+	holdDuration = 1.4; -- just long enough for the loading screen to fade
+	moveDuration = 0.9; -- title and image tween back
+	buttonDelay = 0.15; -- pause after the move, before the buttons
+	buttonStagger = 0.15; -- gap between each button
+	buttonDuration = 0.5;
+};
+
+-- Places "target" exactly over an on-screen rectangle, whatever its parent or anchor
+local function matchRect(target, absolutePosition, absoluteSize)
+	local topLeft = absolutePosition - target.Parent.AbsolutePosition;
+	local anchor = target.AnchorPoint;
+
+	target.Position = UDim2.fromOffset(
+		topLeft.X + absoluteSize.X * anchor.X,
+		topLeft.Y + absoluteSize.Y * anchor.Y
+	);
+	target.Size = UDim2.fromOffset(absoluteSize.X, absoluteSize.Y);
+end;
+
+-- Moves "target" so its center sits on a screen point, without touching its size.
+-- Uses Scale units, which stay correct under a UIScale.
+local function matchCenter(target, center)
+	local delta = center - (target.AbsolutePosition + target.AbsoluteSize / 2);
+	local parentSize = target.Parent.AbsoluteSize;
+
+	target.Position += UDim2.fromScale(delta.X / parentSize.X, delta.Y / parentSize.Y);
+end;
+
+local function tween(object, duration, style, direction, goal)
+	local newTween = tweenService:Create(object, TweenInfo.new(duration, style, direction), goal);
+	newTween:Play();
+	return newTween;
+end;
+
+-- buttons must be given in the order they should appear
+return function(mainMenuFrame, buttons)
+	local buttonPositions = {};
+
+	-- 1. hide the buttons and push them off the left side
+	for index, button in buttons do
+		local position = button.Position;
+		buttonPositions[index] = position;
+
+		button.Visible = false;
+		button.Position = UDim2.new(position.X.Scale - 1, position.X.Offset, position.Y.Scale, position.Y.Offset);
+	end;
+
+	local title = mainMenuFrame:WaitForChild('TextLabel');
+	local image = mainMenuFrame:WaitForChild('Image');
+
+	local titlePosition, titleSize = title.Position, title.Size;
+	local imagePosition = image.Position;
+
+	while not player:GetAttribute('LoadingFinished') do
+		player:GetAttributeChangedSignal('LoadingFinished'):Wait();
+	end;
+
+	-- 2 and 4. copy the loading screen layout
+	matchRect(title, player:GetAttribute('LoadTitlePosition'), player:GetAttribute('LoadTitleSize'));
+	matchCenter(image, player:GetAttribute('LoadImagePosition') + player:GetAttribute('LoadImageSize') / 2);
+
+	-- 3. carry on spinning from where the loading image stopped
+	image.Rotation = player:GetAttribute('LoadImageRotation');
+
+	tweenService:Create(
+		image,
+		TweenInfo.new(player:GetAttribute('LoadRotationDuration'), Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+		{ Rotation = image.Rotation + player:GetAttribute('LoadRotationDegrees') }
+	):Play();
+
+	task.wait(introConfiguration.holdDuration);
+
+	tween(title, introConfiguration.moveDuration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, {
+		Position = titlePosition,
+		Size = titleSize,
+	});
+
+	tween(image, introConfiguration.moveDuration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, {
+		Position = imagePosition,
+	}).Completed:Wait();
+
+	task.wait(introConfiguration.buttonDelay);
+
+	local lastTween;
+
+	for index, button in buttons do
+		button.Visible = true;
+
+		lastTween = tween(button, introConfiguration.buttonDuration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, {
+			Position = buttonPositions[index],
+		});
+
+		task.wait(introConfiguration.buttonStagger);
+	end;
+
+	if lastTween.PlaybackState ~= Enum.PlaybackState.Completed then
+		lastTween.Completed:Wait();
+	end;
+
+	player:SetAttribute('IntroDone', true);
+end;
