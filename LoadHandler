@@ -1,9 +1,64 @@
-local tweenService = game:GetService('TweenService');
-local localizationService = game:GetService('LocalizationService');
-local players = game:GetService('Players');
+local tweenService = game:GetService("TweenService");
+local localizationService = game:GetService("LocalizationService");
+local contentProvider = game:GetService("ContentProvider");
+local replicatedFirst = game:GetService("ReplicatedFirst");
+local players = game:GetService("Players");
+
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local SoundModule = require(replicatedStorage:WaitForChild('SoundService'));
 
 local player = players.LocalPlayer;
 local loadingScreen = script.Parent;
+
+local playerGui = player:WaitForChild("PlayerGui");
+
+loadingScreen.ResetOnSpawn = false;
+loadingScreen.Parent = playerGui;
+
+loadingScreen.DisplayOrder = 10000;
+loadingScreen.Enabled = true;
+
+local mainMenuFrame;
+
+while not mainMenuFrame do
+	for _, descendant in ipairs(playerGui:GetDescendants()) do
+		if descendant.Name == "MainMenu" and descendant:IsA("GuiObject") then
+			mainMenuFrame = descendant;
+			break;
+		end;
+	end;
+
+	if not mainMenuFrame then
+		playerGui.DescendantAdded:Wait();
+	end;
+end;
+
+local mainMenuOnPosition = mainMenuFrame.Position;
+
+local mainMenuOffPosition = UDim2.new(
+	mainMenuOnPosition.X.Scale - 1,
+	mainMenuOnPosition.X.Offset,
+	mainMenuOnPosition.Y.Scale,
+	mainMenuOnPosition.Y.Offset
+);
+
+mainMenuFrame.Position = mainMenuOffPosition;
+
+local function tweenMainMenu(position, duration, easingStyle, easingDirection)
+	local tween = tweenService:Create(
+		mainMenuFrame,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{
+			Position = position,
+		}
+	);
+
+	tween:Play();
+
+	return tween;
+end;
+
+replicatedFirst:RemoveDefaultLoadingScreen();
 local joiningLoad = loadingScreen:WaitForChild('JoiningLoad');
 local stormFact = joiningLoad:WaitForChild('StormFact');
 local factLabel = stormFact:WaitForChild('Fact');
@@ -11,11 +66,18 @@ local loadBar = joiningLoad:WaitForChild('LoadBar');
 local infill = loadBar:WaitForChild('Infill');
 
 local configuration = {
-	progressDuration = 20,
 	rotationDuration = 24,
 	rotationDegreesPerCycle = 360,
 	factChangeInterval = 5,
 	factFadeDuration = 0.5,
+	skipButtonDelay = 10;
+	skipFadeDuration = 0.4;
+	menuMusicFolder = "Loading";
+	menuMusicVolume = 0.5;
+	menuMusicFadeDuration = 2;
+	loadingMusicFadeDuration = 1.5;
+	mainMenuMusicFadeDuration = 2;
+	mainMenuMusicVolume = 0.5;
 	southernHemisphereCountryCodes = {
 		AR = true,
 		AU = true,
@@ -141,6 +203,15 @@ local function chooseRandom(items)
 	return items[random:NextInteger(1, #items)];
 end;
 
+local replicatedStorage = game:GetService("ReplicatedStorage");
+local soundService = game:GetService("SoundService");
+
+SoundModule.PlayMusic('Loading', {
+	key = 'Loading',
+	fadeInDuration = 1.5,
+	soundGroupName = 'Music',
+});
+
 local function chooseDifferentFact(currentFact)
 	local currentIndex = table.find(configuration.facts, currentFact);
 
@@ -175,6 +246,50 @@ local function setLabelText(label, text)
 
 	label.Text = text;
 end;
+
+local skipButton = getRequiredDescendant(loadingScreen, "SkipButton");
+local skipText = getRequiredDescendant(skipButton, "TextLabel");
+local skipStroke = getRequiredDescendant(skipButton, "UIStroke");
+
+local skipRequested = false;
+local skipAvailable = false;
+
+skipButton.Visible = true;
+skipButton.Active = false;
+skipButton.BackgroundTransparency = 1;
+skipText.TextTransparency = 1;
+skipStroke.Transparency = 1;
+
+local function tweenSkipButton(backgroundTransparency, textTransparency, strokeTransparency)
+	local tweenInfo = TweenInfo.new(
+		configuration.skipFadeDuration,
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.Out
+	);
+
+	tweenService:Create(skipButton, tweenInfo, {
+		BackgroundTransparency = backgroundTransparency,
+	}):Play();
+
+	tweenService:Create(skipText, tweenInfo, {
+		TextTransparency = textTransparency,
+	}):Play();
+
+	tweenService:Create(skipStroke, tweenInfo, {
+		Transparency = strokeTransparency,
+	}):Play();
+end;
+
+task.delay(configuration.skipButtonDelay, function()
+	if skipRequested or not skipButton.Parent then
+		return;
+	end;
+
+	skipAvailable = true;
+	skipButton.Active = true;
+
+	tweenSkipButton(0, 0, 0);
+end);
 
 setLabelText(factLabel, chooseRandom(configuration.facts));
 factLabel.TextTransparency = 0;
@@ -238,31 +353,145 @@ end);
 setLabelText(getRequiredDescendant(loadingScreen, 'AfterTitle'), chooseRandom(configuration.afterTitleTexts));
 setLabelText(getRequiredDescendant(loadingScreen, 'Tip'), 'Tip: ' .. chooseRandom(configuration.tips));
 
-local loadProgressLabel = getRequiredDescendant(loadingScreen, 'LoadProgress');
-if not loadProgressLabel:IsA('TextLabel') then
-	error(loadProgressLabel:GetFullName() .. ' must be a TextLabel');
-end;
+local loadProgressLabel = getRequiredDescendant(loadingScreen, "LoadProgress");
 
-local function updateLoadProgress()
-	local percent = math.floor(math.clamp(infill.Size.X.Scale, 0, 1) * 100 + 0.5);
-	loadProgressLabel.Text = percent .. '%';
+if not loadProgressLabel:IsA("TextLabel") then
+	error(loadProgressLabel:GetFullName() .. " must be a TextLabel");
 end;
-
-infill:GetPropertyChangedSignal('Size'):Connect(updateLoadProgress);
 
 local originalInfillSize = infill.Size;
-infill.Size = UDim2.new(0, 0, originalInfillSize.Y.Scale, originalInfillSize.Y.Offset);
-updateLoadProgress();
 
-local progressTween = tweenService:Create(
-	infill,
-	TweenInfo.new(configuration.progressDuration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-	{
-		Size = UDim2.new(1, 0, originalInfillSize.Y.Scale, originalInfillSize.Y.Offset),
-	}
-);
+local function updateLoadingProgress(progress)
+	local percentage = math.clamp(progress, 0, 1);
 
-progressTween:Play();
+	infill.Size = UDim2.new(
+		percentage,
+		0,
+		originalInfillSize.Y.Scale,
+		originalInfillSize.Y.Offset
+	);
+
+	loadProgressLabel.Text = math.floor(percentage * 100 + 0.5) .. "%";
+end;
+
+skipButton.MouseButton1Click:Connect(function()
+	if not skipAvailable or skipRequested then
+		return;
+	end;
+
+	skipRequested = true;
+	skipAvailable = false;
+	skipButton.Active = false;
+
+	updateLoadingProgress(1);
+	SoundModule.StopMusic('Loading', 1.5);
+	
+	tweenSkipButton(1, 1, 1);
+end);
+
+updateLoadingProgress(0);
+
+task.spawn(function()
+	if not game:IsLoaded() then
+		game.Loaded:Wait();
+	end;
+
+	local assetsToLoad = {};
+
+	for _, descendant in ipairs(game:GetDescendants()) do
+		local isAsset =
+			descendant:IsA("Decal")
+			or descendant:IsA("Texture")
+			or descendant:IsA("ImageLabel")
+			or descendant:IsA("ImageButton")
+			or descendant:IsA("MeshPart")
+			or descendant:IsA("SpecialMesh")
+			or descendant:IsA("Sound")
+			or descendant:IsA("Animation")
+			or descendant:IsA("ParticleEmitter")
+			or descendant:IsA("Beam")
+			or descendant:IsA("Trail")
+			or descendant:IsA("Sky")
+			or descendant:IsA("VideoFrame")
+			or descendant:IsA("SurfaceAppearance");
+
+		if isAsset then
+			table.insert(assetsToLoad, descendant);
+		end;
+	end;
+
+	local totalAssets = #assetsToLoad;
+	local loadedAssets = 0;
+	local pendingAssets = assetsToLoad;
+
+	if totalAssets == 0 then
+		updateLoadingProgress(1);
+		SoundModule.StopMusic('Loading', 1.5);
+	else
+		while #pendingAssets > 0 and not skipRequested do
+			local failedAssets = {};
+
+			for _, asset in ipairs(pendingAssets) do
+				if skipRequested then
+					break;
+				end;
+				
+				local assetLoaded = false;
+				local receivedStatus = false;
+
+				local success, errorMessage = pcall(function()
+					contentProvider:PreloadAsync({asset}, function(assetId, status)
+						receivedStatus = true;
+
+						if status == Enum.AssetFetchStatus.Success then
+							assetLoaded = true;
+						else
+							assetLoaded = false;
+						end;
+					end);
+				end);
+
+				if success and receivedStatus and assetLoaded then
+					loadedAssets += 1;
+					updateLoadingProgress(loadedAssets / totalAssets);
+				else
+					table.insert(failedAssets, asset);
+
+					if not success then
+						warn("WINDHAVOC failed to preload asset:", asset:GetFullName(), errorMessage);
+					end;
+				end;
+			end;
+
+			if skipRequested then
+				break;
+			end;
+
+			pendingAssets = failedAssets;
+
+			if #pendingAssets > 0 then
+				task.wait(2);
+			end;
+		end;
+
+		updateLoadingProgress(1);
+	end;
+
+	if loadingScreen and loadingScreen.Parent then
+		loadingScreen:Destroy();
+	end;
+
+	if mainMenuFrame and mainMenuFrame.Parent then
+		local menuInTween = tweenMainMenu(
+			mainMenuOnPosition,
+			0.9,
+			Enum.EasingStyle.Quint,
+			Enum.EasingDirection.Out
+		);
+
+		menuInTween.Completed:Wait();
+	end;
+end);
 
 local image = getRequiredDescendant(loadingScreen, 'Image');
 
