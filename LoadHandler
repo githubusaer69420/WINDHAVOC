@@ -1,0 +1,293 @@
+local tweenService = game:GetService('TweenService');
+local localizationService = game:GetService('LocalizationService');
+local players = game:GetService('Players');
+
+local player = players.LocalPlayer;
+local loadingScreen = script.Parent;
+local joiningLoad = loadingScreen:WaitForChild('JoiningLoad');
+local stormFact = joiningLoad:WaitForChild('StormFact');
+local factLabel = stormFact:WaitForChild('Fact');
+local loadBar = joiningLoad:WaitForChild('LoadBar');
+local infill = loadBar:WaitForChild('Infill');
+
+local configuration = {
+	progressDuration = 20,
+	rotationDuration = 24,
+	rotationDegreesPerCycle = 360,
+	factChangeInterval = 5,
+	factFadeDuration = 0.5,
+	southernHemisphereCountryCodes = {
+		AR = true,
+		AU = true,
+		BI = true,
+		BO = true,
+		BR = true,
+		BW = true,
+		CL = true,
+		CD = true,
+		CG = true,
+		ID = true,
+		FJ = true,
+		KM = true,
+		LS = true,
+		MG = true,
+		MU = true,
+		MW = true,
+		MZ = true,
+		NA = true,
+		NR = true,
+		NZ = true,
+		PE = true,
+		PG = true,
+		PY = true,
+		RW = true,
+		SC = true,
+		SB = true,
+		SZ = true,
+		TL = true,
+		TO = true,
+		TV = true,
+		TZ = true,
+		UY = true,
+		VU = true,
+		WS = true,
+		ZA = true,
+		ZM = true,
+		ZW = true,
+	},
+	facts = {
+		'In the Northern Hemisphere, typhoons spin counterclockwise because of the Coriolis effect.',
+		'South of the equator, tropical cyclones spin clockwise.',
+		'Tropical cyclones rarely form within about five degrees of the equator, where the Coriolis effect is weak.',
+		'The same type of storm is called a typhoon in the northwest Pacific and a hurricane in the Atlantic.',
+		'A typhoon eye can be relatively calm, while the surrounding eyewall contains the strongest winds.',
+		'Warm ocean water and moist air supply much of the energy that powers a typhoon.',
+		'When water vapor condenses into cloud droplets, it releases heat that can help fuel a tropical cyclone.',
+		'Storm surge is an abnormal rise in sea level driven mainly by a storm\'s winds and low pressure.',
+		'Typhoon rainfall can cause serious flooding far inland, even after the storm has crossed the coast.',
+		'Typhoons usually weaken over land because they lose their warm-ocean energy source and encounter more friction.',
+		'Spiral rainbands can bring heavy rain and squalls well away from a typhoon\'s center.',
+		'Tropical cyclones can sometimes spawn tornadoes as they move over land.',
+		'In 1979, Typhoon Tip reached a central pressure of 870 hectopascals, the lowest reliably measured in a tropical cyclone.',
+		'Typhoon Tip grew to roughly 2,200 kilometers across, making it one of the largest tropical cyclones measured.',
+		'The strongest winds are often found on the right-front side of a typhoon in the Northern Hemisphere.',
+		'Tropical cyclones are warm-core storms, with a warmer center than the surrounding atmosphere.',
+		'The eye often forms after an organized ring of thunderstorms develops around a storm\'s center.',
+		'Air tends to sink in a tropical cyclone\'s eye while rising rapidly in the surrounding eyewall.',
+		'Weather satellites help forecasters track typhoons over open ocean beyond coastal radar coverage.',
+		'Agencies classify tropical cyclone strength using sustained winds, but their averaging periods can differ.',
+		'The Joint Typhoon Warning Center uses "super typhoon" for northwest Pacific storms with sustained winds of at least 130 knots.',
+		'Landfall is when the center of a tropical cyclone crosses a coastline.',
+		'A typhoon can bring dangerous weather hundreds of kilometers from its center.',
+		'Cooler water or strong wind shear can cause a typhoon to weaken.',
+		'Some powerful typhoons undergo eyewall replacement cycles as a new outer eyewall forms.',
+	},
+	afterTitleTexts = {
+		'The wind said "one more minute." It lied.',
+		'Loading the storm. Please hide your lawn chairs.',
+		'Our clouds are buffering dramatically.',
+		'The eye is calm. The rest of the weather disagrees.',
+		'Please keep all flying cows inside.',
+		'Forecast: 100% chance of dramatic entrance.',
+		'The wind is looking for its other sock.',
+		'The clouds have entered the chat.',
+		'Please secure all snacks. The forecast is hungry.',
+		'Our wind machine is set to "dramatic."',
+	},
+	tips = {
+		'Use A and D to move the camera left and right.',
+		'On a controller, use the left and right D-pad buttons to move the camera.',
+		'On touch devices, drag to move the camera.',
+		'Watch the storm intensity before choosing where to look.',
+		'Keep an eye on the storm status while the wind builds.',
+		'Different structures can withstand different amounts of wind damage.',
+		'Look for sturdy buildings when comparing how structures hold up.',
+		'Small loose objects can become dangerous debris in strong winds.',
+		'Debris can travel farther than you might expect.',
+		'The strongest winds are usually near the storm eyewall.',
+		'The eye may look calm, but the eyewall can return from the other side.',
+		'Wind direction and strength can change as the storm moves.',
+		'Rain can make low-lying areas hazardous even after peak winds pass.',
+		'Move the camera to follow the storm instead of staying fixed on one spot.',
+		'Try viewing the same location from different camera positions.',
+		'Watch how exposed structures respond as the wind increases.',
+		'Compare nearby structures to see which designs hold up best.',
+		'Give damaged structures room; more debris may fall as the storm continues.',
+		'Storm effects build over time, so be patient when a typhoon begins.',
+		'The storm can keep causing damage after its center passes by.',
+		'Check out different maps to see how each place handles the storm.',
+		'Try a different map if you want a new storm-viewing experience.',
+		'Use the camera controls to keep the action in view.',
+		'Follow the outer rainbands to spot changing weather before the eye arrives.',
+		'The calm inside the eye is temporary; the opposite eyewall may follow.',
+		'Look for wind-driven debris to understand where gusts are strongest.',
+		'Buildings with more exposed surfaces may take damage sooner.',
+		'Watch the whole storm instead of focusing only on its center.',
+		'Try Sandbox mode to explore maps at your own pace.',
+		'Some structures are weaker than they look.',
+		'Stay alert when the storm reaches its strongest intensity.',
+		'Use the time before landfall to find a good camera angle.',
+		'Follow the storm from the outer rainbands toward its center.',
+		'Try watching how the storm affects different parts of the map.',
+		'Strong wind can move debris even when the storm center is far away.',
+		'Use a wide camera view to keep more of the storm in sight.',
+		'Watch for changing wind conditions as the storm moves over land.',
+	},
+};
+
+local random = Random.new();
+
+local function chooseRandom(items)
+	return items[random:NextInteger(1, #items)];
+end;
+
+local function chooseDifferentFact(currentFact)
+	local currentIndex = table.find(configuration.facts, currentFact);
+
+	if not currentIndex then
+		return chooseRandom(configuration.facts);
+	end;
+
+	local nextIndex = random:NextInteger(1, #configuration.facts - 1);
+
+	if nextIndex >= currentIndex then
+		nextIndex += 1;
+	end;
+
+	return configuration.facts[nextIndex];
+end;
+
+local function getRequiredDescendant(parent, name)
+	local descendant = parent:FindFirstChild(name, true);
+
+	while not descendant do
+		parent.DescendantAdded:Wait();
+		descendant = parent:FindFirstChild(name, true);
+	end;
+
+	return descendant;
+end;
+
+local function setLabelText(label, text)
+	if not label:IsA('TextLabel') then
+		error(label:GetFullName() .. ' must be a TextLabel');
+	end;
+
+	label.Text = text;
+end;
+
+setLabelText(factLabel, chooseRandom(configuration.facts));
+factLabel.TextTransparency = 0;
+
+task.spawn(function()
+	local nextFactChange = os.clock() + configuration.factChangeInterval;
+
+	while factLabel.Parent do
+		task.wait(math.max(nextFactChange - os.clock(), 0));
+
+		if not factLabel.Parent then break end;
+
+		local fadeOutTween = tweenService:Create(
+			factLabel,
+			TweenInfo.new(configuration.factFadeDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				TextTransparency = 1,
+			}
+		);
+
+		fadeOutTween:Play();
+
+		if fadeOutTween.Completed:Wait() ~= Enum.PlaybackState.Completed then
+			if factLabel.Parent then
+				factLabel.TextTransparency = 0;
+			end;
+
+			break;
+		end;
+
+		if not factLabel.Parent then break end;
+
+		setLabelText(factLabel, chooseDifferentFact(factLabel.Text));
+
+		local fadeInTween = tweenService:Create(
+			factLabel,
+			TweenInfo.new(configuration.factFadeDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				TextTransparency = 0,
+			}
+		);
+
+		fadeInTween:Play();
+
+		if fadeInTween.Completed:Wait() ~= Enum.PlaybackState.Completed then
+			if factLabel.Parent then
+				factLabel.TextTransparency = 0;
+			end;
+
+			break;
+		end;
+
+		nextFactChange += configuration.factChangeInterval;
+
+		if nextFactChange < os.clock() then
+			nextFactChange = os.clock() + configuration.factChangeInterval;
+		end;
+	end;
+end);
+
+setLabelText(getRequiredDescendant(loadingScreen, 'AfterTitle'), chooseRandom(configuration.afterTitleTexts));
+setLabelText(getRequiredDescendant(loadingScreen, 'Tip'), 'Tip: ' .. chooseRandom(configuration.tips));
+
+local loadProgressLabel = getRequiredDescendant(loadingScreen, 'LoadProgress');
+if not loadProgressLabel:IsA('TextLabel') then
+	error(loadProgressLabel:GetFullName() .. ' must be a TextLabel');
+end;
+
+local function updateLoadProgress()
+	local percent = math.floor(math.clamp(infill.Size.X.Scale, 0, 1) * 100 + 0.5);
+	loadProgressLabel.Text = percent .. '%';
+end;
+
+infill:GetPropertyChangedSignal('Size'):Connect(updateLoadProgress);
+
+local originalInfillSize = infill.Size;
+infill.Size = UDim2.new(0, 0, originalInfillSize.Y.Scale, originalInfillSize.Y.Offset);
+updateLoadProgress();
+
+local progressTween = tweenService:Create(
+	infill,
+	TweenInfo.new(configuration.progressDuration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+	{
+		Size = UDim2.new(1, 0, originalInfillSize.Y.Scale, originalInfillSize.Y.Offset),
+	}
+);
+
+progressTween:Play();
+
+local image = getRequiredDescendant(loadingScreen, 'Image');
+
+if not image:IsA('GuiObject') then
+	error(image:GetFullName() .. ' must be a GuiObject');
+end;
+
+local isSouthernHemisphere = false;
+local success, countryCode = pcall(function()
+	return localizationService:GetCountryRegionForPlayerAsync(player);
+end);
+
+if success and type(countryCode) == 'string' then
+	isSouthernHemisphere = configuration.southernHemisphereCountryCodes[string.upper(countryCode)] == true;
+else
+	warn('Unable to determine player country for loading-screen rotation; using Northern Hemisphere direction:', countryCode);
+end;
+
+local rotationDirection = isSouthernHemisphere and 1 or -1;
+local rotationTween = tweenService:Create(
+	image,
+	TweenInfo.new(configuration.rotationDuration, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false),
+	{
+		Rotation = image.Rotation + configuration.rotationDegreesPerCycle * rotationDirection,
+	}
+);
+
+rotationTween:Play();
