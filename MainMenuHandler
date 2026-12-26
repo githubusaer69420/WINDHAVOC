@@ -138,7 +138,7 @@ local GameData = require(replicatedStorage:WaitForChild("GameData"));
 local mapData = GameData.Maps;
 
 local cameraConfiguration = {
-	menuPosition = Vector3.new(-41.832, 77.252, -2.883),
+	menuPosition = Vector3.new(-41.832, 335.452, -2.883),
 	menuOrientation = Vector3.new(0, 180, 0),
 	playHeight = 45,
 	playOrientation = Vector3.new(-7.5, 180, 0),
