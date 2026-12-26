@@ -187,6 +187,34 @@ local transitionElements = {
 local transitionPositions = {};
 local menuTransitioning = false;
 
+local menuGradient = mainMenuFrame:FindFirstChildWhichIsA('UIGradient', true);
+
+if not menuGradient then
+	error(mainMenuFrame:GetFullName() .. ' must contain a UIGradient');
+end;
+
+local originalGradientTransparency = menuGradient.Transparency;
+local gradientFadeValue = Instance.new('NumberValue');
+local menuGradientTween = nil;
+
+gradientFadeValue.Changed:Connect(function(fade)
+	local transparencyKeypoints = {};
+	local visibleAmount = 1 - math.clamp(fade, 0, 1);
+
+	for _, keypoint in ipairs(originalGradientTransparency.Keypoints) do
+		table.insert(
+			transparencyKeypoints,
+			NumberSequenceKeypoint.new(
+				keypoint.Time,
+				1 - (1 - keypoint.Value) * visibleAmount,
+				keypoint.Envelope * visibleAmount
+			)
+		);
+	end;
+
+	menuGradient.Transparency = NumberSequence.new(transparencyKeypoints);
+end);
+
 for _, element in transitionElements do
 	if element.Object then
 		transitionPositions[element.Object] = element.Object.Position;
@@ -272,7 +300,23 @@ local function setMenuCamera()
 	cameraPart.CFrame = menuCFrame;
 end;
 
-local function slideMenu(goalPosition)
+local function tweenMenuGradient(visible, duration, easingStyle, easingDirection)
+	if menuGradientTween then
+		menuGradientTween:Cancel();
+	end;
+
+	menuGradientTween = tweenService:Create(
+		gradientFadeValue,
+		TweenInfo.new(duration, easingStyle, easingDirection),
+		{
+			Value = visible and 0 or 1,
+		}
+	);
+
+	menuGradientTween:Play();
+end;
+
+local function slideMenu(goalPosition, fadeGradient)
 	local leaving = goalPosition == menuOffPosition;
 
 	menuTransitionId += 1;
@@ -299,6 +343,10 @@ local function slideMenu(goalPosition)
 	local duration = leaving and configuration.menuSlideOutDuration or configuration.menuSlideInDuration;
 	local easingStyle = leaving and configuration.menuSlideOutEasingStyle or configuration.menuSlideInEasingStyle;
 	local easingDirection = leaving and configuration.menuSlideOutEasingDirection or configuration.menuSlideInEasingDirection;
+
+	if fadeGradient then
+		tweenMenuGradient(not leaving, duration, easingStyle, easingDirection);
+	end;
 
 	local transitionValue = Instance.new('NumberValue');
 	transitionValue.Value = 0;
@@ -456,7 +504,7 @@ local function openSandbox()
 
 	sandboxOpen = true;
 
-	local outTween = slideMenu(menuOffPosition);
+	local outTween = slideMenu(menuOffPosition, true);
 
 	outTween.Completed:Connect(function(playbackState)
 		if playbackState ~= Enum.PlaybackState.Completed then return end;
@@ -474,7 +522,7 @@ end);
 closeSandboxEvent.Event:Connect(function()
 	sandboxOpen = false;
 
-	slideMenu(menuOnPosition);
+	slideMenu(menuOnPosition, true);
 end);
 
 local function startPlay()
@@ -507,7 +555,7 @@ local function startPlay()
 
 	cameraTween:Play();
 
-	slideMenu(menuOffPosition);
+	slideMenu(menuOffPosition, true);
 end;
 
 local function pluralize(count, singular, plural)
@@ -941,7 +989,7 @@ local function returnToMenu()
 		if playbackState ~= Enum.PlaybackState.Completed then return end;
 
 		task.delay(configuration.menuEntryDelay, function()
-			local inTween = slideMenu(menuOnPosition);
+			local inTween = slideMenu(menuOnPosition, true);
 
 			inTween.Completed:Connect(function(slideState)
 				if slideState ~= Enum.PlaybackState.Completed then return end;
