@@ -23,6 +23,7 @@ local configuration = {
 	hatsFolderName = 'Hats',
 	npcCollisionGroup = 'NPCs',
 	npcScale = 1.1,
+	childScale = 0.7,
 	spawnPartSize = Vector3.new(2, 2, 1),
 	spawnPartGap = 2,
 	spawnPartTransparency = 1,
@@ -124,10 +125,24 @@ local configuration = {
 	electrocuteBlackenWholeBody = false,
 	charColor = Color3.new(0, 0, 0),
 
-	-- multiple residents per house
-	residentsPerHouse = NumberRange.new(1, 5), -- random amount per house (inclusive)
+	-- family composition
+	familyPresets = {
+		{Adults = 1, Children = 0},
+		{Adults = 2, Children = 0},
+		{Adults = 3, Children = 0},
+		{Adults = 1, Children = 1},
+		{Adults = 2, Children = 1},
+		{Adults = 1, Children = 2},
+		{Adults = 2, Children = 2},
+		{Adults = 1, Children = 3},
+		{Adults = 2, Children = 3},
+	},
 	spawnSpacing = 3, -- studs between family members' spawn spots inside the house
 	leaveStagger = NumberRange.new(0, 2), -- extra random delay so a family doesn't jam the door
+	childLeaveDelay = NumberRange.new(0.25, 1),
+	independentChildDestinationChance = 0.8,
+	dependentFollowDistance = 3,
+	dependentFollowInterval = 0.5,
 
 	-- thoughts
 	thoughtCheckInterval = 0.5,
@@ -825,7 +840,7 @@ local function spawnNpc(resident)
 
 	local model = template:Clone();
 
-	model:ScaleTo(configuration.npcScale);
+	model:ScaleTo(resident.isChild and configuration.childScale or configuration.npcScale);
 	applyOutfit(model);
 	applyNpcCollisionGroup(model);
 
@@ -840,6 +855,10 @@ local function spawnNpc(resident)
 
 	resident.model = model;
 	model:SetAttribute('ResidentName', resident.name);
+	model:SetAttribute('ResidentType', resident.isChild and 'Child' or 'Adult');
+	if resident.isChild then
+		model:SetAttribute('ChildMode', resident.childMode);
+	end;
 	model:SetAttribute('Destination', resident.destinationName);
 	resident.outside = false;
 	resident.shelter = resident.home;
@@ -1754,7 +1773,11 @@ local function runOuting(resident)
 
 		visitDestination(resident, options[random:NextInteger(1, #options)]);
 
-		if #getOptions(resident) == 0 or random:NextNumber() >= configuration.anotherDestinationChance then break end;
+		local anotherDestinationChance = resident.isChild and resident.childMode == 'independent'
+			and configuration.independentChildDestinationChance
+			or configuration.anotherDestinationChance;
+
+		if #getOptions(resident) == 0 or random:NextNumber() >= anotherDestinationChance then break end;
 	end;
 
 	goHome(resident);
@@ -1771,8 +1794,83 @@ local function idleAtHome(resident)
 	end;
 end;
 
+local function getLivingGuardians(resident)
+	local guardians = {};
+
+	for _, guardian in resident.guardians or {} do
+		if not guardian.dead then
+			table.insert(guardians, guardian);
+		end;
+	end;
+
+	return guardians;
+end;
+
+local function hasDependentChildren(resident)
+	for _, child in resident.children or {} do
+		if not child.dead and child.childMode == 'dependent' then
+			return true;
+		end;
+	end;
+
+	return false;
+end;
+
+local function stayWithGuardians(resident)
+	while not resident.dead and resident.childMode == 'dependent' do
+		local humanoid, rootPart = getParts(resident);
+
+		if not humanoid or not rootPart then return end;
+
+		local guardianRoot = nil;
+		local nearestDistance = math.huge;
+
+		for _, guardian in getLivingGuardians(resident) do
+			if guardian.shelter ~= resident.shelter then continue end;
+
+			local model = guardian.model;
+			local candidate = model and model.Parent and model:FindFirstChild('HumanoidRootPart');
+
+			if not candidate then continue end;
+
+			local distance = flatDistance(rootPart.Position, candidate.Position);
+
+			if distance < nearestDistance then
+				guardianRoot = candidate;
+				nearestDistance = distance;
+			end;
+		end;
+
+		if guardianRoot and nearestDistance > configuration.dependentFollowDistance then
+			local offset = flatten(rootPart.Position - guardianRoot.Position);
+			local direction = offset.Magnitude > 0.05 and offset.Unit or Vector3.new(1, 0, 0);
+			local target = guardianRoot.Position + direction * configuration.dependentFollowDistance * 0.65;
+
+			walkDirect(humanoid, rootPart, target);
+		end;
+
+		task.wait(configuration.dependentFollowInterval);
+	end;
+end;
+
 local function runRoutine(resident)
 	spawnNpc(resident);
+
+	if resident.isChild and resident.childMode == 'dependent' then
+		stayWithGuardians(resident);
+
+		if resident.dead or resident.childMode == 'dependent' then return end;
+	end;
+
+	if hasDependentChildren(resident) then
+		local houseFloorY = resident.home.floorY;
+
+		while not resident.dead and hasDependentChildren(resident) do
+			spawnNpc(resident);
+			roamInStructureFor(resident, resident.structure, houseFloorY, 5, resident.spawnPart.Position);
+			task.wait();
+		end;
+	end;
 
 	local houseFloorY = resident.home.floorY;
 
@@ -1781,7 +1879,10 @@ local function runRoutine(resident)
 
 		spawnNpc(resident);
 
-		local waitTime = random:NextNumber(configuration.leaveDelay.Min, configuration.leaveDelay.Max)
+		local leaveDelay = resident.isChild and resident.childMode == 'independent'
+			and configuration.childLeaveDelay
+			or configuration.leaveDelay;
+		local waitTime = random:NextNumber(leaveDelay.Min, leaveDelay.Max)
 			+ random:NextNumber(configuration.leaveStagger.Min, configuration.leaveStagger.Max);
 
 		roamInStructureFor(resident, resident.structure, houseFloorY, waitTime, resident.spawnPart.Position);
@@ -1820,6 +1921,32 @@ end;
 
 local function shouldWander()
 	return configuration.wanderCategories[TyphoonSimulation.GetLastCategory()] == true;
+end;
+
+local function getGuardianMeetupShelter(resident)
+	if not resident.isChild then return nil end;
+
+	local counts = {};
+
+	for _, guardian in getLivingGuardians(resident) do
+		local shelter = guardian.shelter or guardian.home;
+
+		if shelter and not isShelterBreached(shelter) then
+			counts[shelter] = (counts[shelter] or 0) + 1;
+		end;
+	end;
+
+	local bestShelter = nil;
+	local bestCount = 0;
+
+	for shelter, count in counts do
+		if count > bestCount then
+			bestShelter = shelter;
+			bestCount = count;
+		end;
+	end;
+
+	return bestShelter;
 end;
 
 local function pickSafeShelter(resident)
@@ -1905,12 +2032,12 @@ end;
 
 -- caught outside when the storm arrives
 local function startRetreat(resident)
-	startShelterSearch(resident, pickSafeShelter(resident) or resident.home);
+	startShelterSearch(resident, getGuardianMeetupShelter(resident) or pickSafeShelter(resident) or resident.home);
 end;
 
 -- the building they're in got breached by the wind
 local function startRelocate(resident)
-	local target = pickSafeShelter(resident);
+	local target = getGuardianMeetupShelter(resident) or pickSafeShelter(resident);
 
 	if not target then
 		resident.relocateRetryAt = os.clock() + configuration.relocateRetryDelay;
@@ -2833,6 +2960,7 @@ end;
 
 local GameData = require(replicatedStorage:WaitForChild("GameData"));
 local thoughts = GameData.ResidentThoughts;
+local childThoughts = GameData.ChildResidentThoughts;
 
 
 local buildingKinds = {
@@ -2961,7 +3089,7 @@ local function getThoughtKey(resident)
 end;
 
 local function pickThought(resident, key)
-	local list = thoughts[key];
+	local list = resident.isChild and childThoughts[key] or thoughts[key];
 
 	if not list then return '' end;
 
@@ -3046,6 +3174,14 @@ local function watchForStorm()
 		end;
 
 		for _, resident in residents do
+			if not resident.dead and resident.isChild and resident.childMode == 'dependent' and #getLivingGuardians(resident) == 0 then
+				resident.childMode = 'independent';
+
+				if resident.model and resident.model.Parent then
+					resident.model:SetAttribute('ChildMode', resident.childMode);
+				end;
+			end;
+
 			if resident.dead then continue end;
 
 			if not active then
@@ -3054,7 +3190,7 @@ local function watchForStorm()
 				if resident.stormHit and not resident.hold then
 					resident.stormHit = false;
 
-					if shouldWander() then
+					if shouldWander() and not (resident.isChild and resident.childMode == 'dependent') and not hasDependentChildren(resident) then
 						-- Category 3+ : everyone heads out to look at what's left
 						startExplore(resident);
 					elseif resident.interrupted then
@@ -3075,6 +3211,12 @@ local function watchForStorm()
 						print(configuration.stormSeenMessage);
 
 						startRetreat(resident);
+					elseif resident.isChild and resident.shelter and not resident.relocating then
+						local guardianShelter = getGuardianMeetupShelter(resident);
+
+						if guardianShelter and guardianShelter ~= resident.shelter then
+							startShelterSearch(resident, guardianShelter);
+						end;
 					elseif shelter and shelter.breached and not resident.relocating and now >= resident.relocateRetryAt then
 						-- the building they're in has been torn open, find somewhere else
 						startRelocate(resident);
@@ -3213,7 +3355,7 @@ local function setupDestinations(doors)
 	end;
 end;
 
-local function createResident(house, index, count, baseCFrame)
+local function createResident(house, index, count, baseCFrame, isChild)
 	local widthAxis = getWidthAxis(house.primary);
 	local offset = (index - (count + 1) / 2) * configuration.spawnSpacing;
 	local spawnPart = createSpawnPart(baseCFrame + widthAxis * offset);
@@ -3246,11 +3388,15 @@ local function createResident(house, index, count, baseCFrame)
 		openDoors = {},
 		name = generateName(),
 		destinationName = nil,
+		isChild = isChild,
+		childMode = isChild and (random:NextInteger(0, 1) == 0 and 'dependent' or 'independent') or nil,
+		guardians = {},
+		children = {},
 	};
 
 	table.insert(residents, resident);
 
-	resident.thread = task.spawn(runRoutine, resident);
+	return resident;
 end;
 
 local function setupResidents(mapModel)
@@ -3289,10 +3435,40 @@ local function setupResidents(mapModel)
 
 				table.insert(shelters, house);
 
-				local count = random:NextInteger(configuration.residentsPerHouse.Min, configuration.residentsPerHouse.Max);
+				local family = configuration.familyPresets[random:NextInteger(1, #configuration.familyPresets)];
+				local count = family.Adults + family.Children;
+				local familyResidents = {};
+				local adults = {};
+				local children = {};
 
-				for index = 1, count do
-					createResident(house, index, count, baseCFrame);
+				for index = 1, family.Adults do
+					local adult = createResident(house, index, count, baseCFrame, false);
+
+					table.insert(adults, adult);
+					table.insert(familyResidents, adult);
+				end;
+
+				for index = 1, family.Children do
+					local child = createResident(house, family.Adults + index, count, baseCFrame, true);
+
+					table.insert(children, child);
+					table.insert(familyResidents, child);
+				end;
+
+				for _, child in children do
+					local availableGuardians = table.clone(adults);
+
+					for _ = 1, math.min(2, #availableGuardians) do
+						local guardianIndex = random:NextInteger(1, #availableGuardians);
+						local guardian = table.remove(availableGuardians, guardianIndex);
+
+						table.insert(child.guardians, guardian);
+						table.insert(guardian.children, child);
+					end;
+				end;
+
+				for _, resident in familyResidents do
+					resident.thread = task.spawn(runRoutine, resident);
 				end;
 			end;
 		else

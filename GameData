@@ -544,6 +544,183 @@ GameData.ResidentThoughts = {
 	},
 }
 
+GameData.ChildResidentThoughts = {
+	homeIdle = {
+		"I wonder if the grown-ups will let me help with dinner.",
+		"I was going to play, but I forgot what I wanted to play.",
+		"Maybe {housemate} will come see what I'm drawing.",
+		"Is it nearly time to go outside?",
+	},
+
+	walkingOut = {
+		"I hope I don't fall behind.",
+		"There's a lot to see on this street.",
+		"I wonder if {housemate} remembered to bring the keys.",
+	},
+
+	walkingBack = {
+		"That was farther than I thought.",
+		"I can't wait to tell {housemate} what I saw.",
+		"Are we almost home?",
+	},
+
+	goingToSchool = {
+		"I wonder what this school looks like inside.",
+		"It feels strange being here when nobody's around.",
+		"I should stay close and have a quick look.",
+	},
+
+	goingToGrocery = {
+		"Maybe they'll have something good to eat.",
+		"I hope I can help carry something home.",
+		"I should stay close to the grown-ups.",
+	},
+
+	queueing = {
+		"Are we nearly at the front?",
+		"I hope this doesn't take much longer.",
+	},
+
+	insideSchool = {
+		"It's so quiet in here.",
+		"I wonder what this room was used for.",
+		"I should stay where everyone can find me.",
+	},
+
+	insideGrocery = {
+		"There isn't much left on the shelves.",
+		"I hope we find something useful.",
+	},
+
+	goingHome = {
+		"Let's get home before it gets dark.",
+		"I want to tell {housemate} about today.",
+		"My feet are getting tired.",
+	},
+
+	stormComingInside = {
+		"That wind sounds scary. I should stay inside.",
+		"Is the house going to be okay?",
+		"I hope everyone is here with me.",
+	},
+
+	stormComingOutside = {
+		"Those clouds look really dark.",
+		"I need to find an adult and get somewhere safe.",
+		"I don't like how strong the wind is getting.",
+	},
+
+	retreating = {
+		"I need to find {housemate} and get somewhere safe.",
+		"Please let the grown-ups be close by.",
+		"I should keep moving and stay away from the wires.",
+	},
+
+	caughtOutside = {
+		"I need to find a safe place and someone I know.",
+		"Where did everyone go?",
+	},
+
+	shelterHomeLight = {
+		"That wind is loud. I'm glad we're inside.",
+		"Can I sit near {housemate}?",
+		"I hope the storm stops soon.",
+	},
+
+	shelterHomeStrong = {
+		"The windows are shaking. I'm scared.",
+		"Please stay close, {housemate}.",
+		"Will the house be all right?",
+	},
+
+	shelterHomeViolent = {
+		"That crash was really loud.",
+		"I want to stay with {housemate}.",
+		"Please let the storm be over soon.",
+	},
+
+	shelterPublic = {
+		"I hope {housemate} is safe.",
+		"Can I stay close to the grown-ups?",
+		"Everyone is being very quiet.",
+	},
+
+	shelterBreached = {
+		"This place doesn't feel safe anymore.",
+		"Where can we go with {housemate}?",
+	},
+
+	decimation = {
+		"Everything looks different now.",
+		"Where did all the houses go?",
+		"I want to stay with someone I know.",
+	},
+
+	knockedDown = {
+		"Ouch. I need a moment.",
+		"Can someone help me get up?",
+	},
+
+	electrocuted = {
+		"Those wires are dangerous. Stay away!",
+		"I need to get away from the power line.",
+	},
+
+	limbLost = {
+		"I need help. Please come find me.",
+		"Can someone stay with me?",
+	},
+
+	torsoWound = {
+		"I don't feel okay. I need help.",
+		"Can someone get a grown-up?",
+	},
+
+	glass = {
+		"There is broken glass on the ground. Watch your feet.",
+		"I should go around this mess.",
+	},
+
+	brokenLeg = {
+		"My leg hurts. I need help.",
+		"I can't walk very far like this.",
+	},
+
+	brokenArm = {
+		"My arm hurts. I should tell someone.",
+		"Can a grown-up help me?",
+	},
+
+	afterStormHomeOk = {
+		"Our house is still here. I'm glad.",
+		"Is everyone okay, {housemate}?",
+		"I don't want to hear wind like that again.",
+	},
+
+	afterStormHomeWrecked = {
+		"Our home is broken. Where will we go?",
+		"I hope {housemate} is all right.",
+		"I want to stay with my family.",
+	},
+
+	exploring = {
+		"I should stay where I can find everyone.",
+		"Those power lines are down. I'll keep away.",
+		"Everything looks different after the storm.",
+	},
+
+	exploringHomeLost = {
+		"I miss how our home used to look.",
+		"I hope we can find somewhere safe.",
+	},
+
+	grieving = {
+		"I miss {deceased}. I wish they were still here.",
+		"I keep hoping {deceased} will come back.",
+		"I want to remember the good times with {deceased}.",
+	},
+}
+
 local buildingKinds = {
 	school = 'School',
 	grocery = 'Grocery',

@@ -9,7 +9,7 @@ local configuration = {
 	residentFolderName = 'Residents',
 	debrisTypeAttribute = 'DebrisType',
 	updateInterval = 0.2,
-	wireRadius = 3.5,
+	wireRadius = 5,
 	verticalRange = 6,
 	groundedHeight = 4,
 	zoneHeight = 8,
@@ -184,7 +184,9 @@ local function scanWires(found, zoned)
 		for _, segment in folder:GetChildren() do
 			if not segment:IsA('BasePart') or segment.Anchored then continue end;
 
-			local half = segment.CFrame.RightVector * segment.Size.X / 2;
+			local half = segment.Size.X >= segment.Size.Z
+				and segment.CFrame.RightVector * segment.Size.X / 2
+				or segment.CFrame.LookVector * segment.Size.Z / 2;
 			local pointA = segment.Position - half;
 			local pointB = segment.Position + half;
 
