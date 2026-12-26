@@ -169,8 +169,35 @@ local menuOffPosition = UDim2.new(
 	menuOnPosition.Y.Offset
 );
 
+local imageFrame = mainMenuFrame:FindFirstChild('Image', true);
+local skylineFrame = mainMenuFrame:FindFirstChild('Skyline', true);
+local titleFrame = mainMenuFrame:FindFirstChild('TextLabel', true);
+
+local transitionElements = {
+	{Object = imageFrame, Direction = 'Right'},
+	{Object = skylineFrame, Direction = 'Down'},
+	{Object = titleFrame, Direction = 'Left'},
+	{Object = playFrame, Direction = 'Left'},
+	{Object = shopFrame, Direction = 'Left'},
+	{Object = changelogFrame, Direction = 'Left'},
+	{Object = settingsFrame, Direction = 'Left'},
+	{Object = sandboxFrameButton, Direction = 'Left'},
+};
+
+local transitionPositions = {};
+local menuTransitioning = false;
+
+for _, element in transitionElements do
+	if element.Object then
+		transitionPositions[element.Object] = element.Object.Position;
+	end;
+end;
+
 local cameraTween = nil;
 local menuTween = nil;
+local menuTweens = {};
+local menuCompletionTween = nil;
+local menuTransitionId = 0;
 local menuCFrame = nil;
 local playStarted = false;
 
@@ -246,27 +273,105 @@ local function setMenuCamera()
 end;
 
 local function slideMenu(goalPosition)
-	if menuTween then
-		menuTween:Cancel();
+	local leaving = goalPosition == menuOffPosition;
+
+	menuTransitionId += 1;
+
+	local currentTransitionId = menuTransitionId;
+
+	menuTransitioning = true;
+
+	for _, frame in menuFrames do
+		cancelTweens(frame);
 	end;
 
-	local leaving = goalPosition == menuOffPosition;
+	for _, tween in menuTweens do
+		tween:Cancel();
+	end;
+
+	table.clear(menuTweens);
+
+	if menuCompletionTween then
+		menuCompletionTween:Cancel();
+		menuCompletionTween = nil;
+	end;
 
 	local duration = leaving and configuration.menuSlideOutDuration or configuration.menuSlideInDuration;
 	local easingStyle = leaving and configuration.menuSlideOutEasingStyle or configuration.menuSlideInEasingStyle;
 	local easingDirection = leaving and configuration.menuSlideOutEasingDirection or configuration.menuSlideInEasingDirection;
 
-	menuTween = tweenService:Create(
-		mainMenuFrame,
+	local transitionValue = Instance.new('NumberValue');
+	transitionValue.Value = 0;
+
+	menuCompletionTween = tweenService:Create(
+		transitionValue,
 		TweenInfo.new(duration, easingStyle, easingDirection),
 		{
-			Position = goalPosition,
+			Value = 1,
 		}
 	);
 
-	menuTween:Play();
+	for _, element in transitionElements do
+		local object = element.Object;
+		local originalPosition = object and transitionPositions[object];
 
-	return menuTween;
+		if object and originalPosition then
+			local targetPosition = originalPosition;
+			local parentSize = object.Parent.AbsoluteSize;
+			local objectSize = object.AbsoluteSize;
+
+			if leaving then
+				if element.Direction == 'Right' then
+					targetPosition = UDim2.new(
+						originalPosition.X.Scale,
+						originalPosition.X.Offset + parentSize.X + objectSize.X + 50,
+						originalPosition.Y.Scale,
+						originalPosition.Y.Offset
+					);
+				elseif element.Direction == 'Down' then
+					targetPosition = UDim2.new(
+						originalPosition.X.Scale,
+						originalPosition.X.Offset,
+						originalPosition.Y.Scale,
+						originalPosition.Y.Offset + parentSize.Y + objectSize.Y + 50
+					);
+				elseif element.Direction == 'Left' then
+					targetPosition = UDim2.new(
+						originalPosition.X.Scale,
+						originalPosition.X.Offset - parentSize.X - objectSize.X - 50,
+						originalPosition.Y.Scale,
+						originalPosition.Y.Offset
+					);
+				end;
+			end;
+
+			local tween = tweenService:Create(
+				object,
+				TweenInfo.new(duration, easingStyle, easingDirection),
+				{
+					Position = targetPosition,
+				}
+			);
+
+			table.insert(menuTweens, tween);
+
+			tween:Play();
+		end;
+	end;
+
+	menuCompletionTween.Completed:Connect(function(playbackState)
+		if currentTransitionId ~= menuTransitionId then return end;
+
+		if playbackState ~= Enum.PlaybackState.Completed then return end;
+
+		menuTransitioning = leaving;
+
+		transitionValue:Destroy();
+	end);
+
+	menuCompletionTween:Play();
+
+	return menuCompletionTween;
 end;
 
 local function startMenuMusic()
@@ -645,6 +750,25 @@ local function beginLoad(map)
 
 		task.wait(selectorConfiguration.loadedHold);
 
+		local selectorTween = tweenService:Create(
+			selectorScale,
+			TweenInfo.new(
+				selectorConfiguration.openDuration,
+				Enum.EasingStyle.Back,
+				Enum.EasingDirection.In
+			),
+			{
+				Scale = selectorConfiguration.openStartScale,
+			}
+		);
+
+		selectorTween:Play();
+		selectorTween.Completed:Wait();
+
+		mapSelector.Visible = false;
+		selectorScale.Scale = 1;
+
+		selectorOpen = false;
 		loading = false;
 
 		startPlay();
@@ -735,6 +859,8 @@ local function onPlayPressed()
 end;
 
 local function onHover(frame)
+	if menuTransitioning then return end;
+
 	cancelTweens(frame);
 
 	local originalPosition = originalPositions[frame];
@@ -764,6 +890,8 @@ local function onHover(frame)
 end;
 
 local function returnHover(frame)
+	if menuTransitioning then return end;
+
 	cancelTweens(frame);
 
 	local chosenStroke = frame:FindFirstChild('ChosenStroke', true);
