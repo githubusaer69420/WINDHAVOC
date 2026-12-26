@@ -75,6 +75,7 @@ local percentageLoad = mapSelector:WaitForChild('PercentageLoad');
 local mapFrameTemplate = script:WaitForChild('MapFrame');
 
 local cameraPart = workspace:WaitForChild('CameraPart');
+local playCameraPosition = cameraPart.Position;
 local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
 local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
 local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
@@ -137,7 +138,7 @@ local GameData = require(replicatedStorage:WaitForChild("GameData"));
 local mapData = GameData.Maps;
 
 local cameraConfiguration = {
-	menuHeight = 0,
+	menuPosition = Vector3.new(-41.832, 77.252, -2.883),
 	menuOrientation = Vector3.new(0, 180, 0),
 	playHeight = 45,
 	playOrientation = Vector3.new(-7.5, 180, 0),
@@ -220,9 +221,7 @@ local function playTween(frame, object, goal)
 end;
 
 local function buildCameraCFrame(height, orientation)
-	local position = cameraPart.Position;
-
-	return CFrame.new(position.X, height, position.Z) * CFrame.fromOrientation(
+	return CFrame.new(playCameraPosition.X, height, playCameraPosition.Z) * CFrame.fromOrientation(
 		math.rad(orientation.X),
 		math.rad(orientation.Y),
 		math.rad(orientation.Z)
@@ -237,7 +236,11 @@ local function setMenuCamera()
 		cameraTween = nil;
 	end;
 
-	menuCFrame = buildCameraCFrame(cameraConfiguration.menuHeight, cameraConfiguration.menuOrientation);
+	menuCFrame = CFrame.new(cameraConfiguration.menuPosition) * CFrame.fromOrientation(
+		math.rad(cameraConfiguration.menuOrientation.X),
+		math.rad(cameraConfiguration.menuOrientation.Y),
+		math.rad(cameraConfiguration.menuOrientation.Z)
+	);
 
 	cameraPart.CFrame = menuCFrame;
 end;
