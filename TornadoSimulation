@@ -10,9 +10,11 @@ local terrain = workspace:WaitForChild('Terrain');
 local player = players.LocalPlayer;
 
 local configuration = {
-	spawnPoint = Vector3.new(337.158, 46.375, 54.961),
+	spawnPoint = Vector3.new(109.55, 27.45, 49.65),
 	intensityDuration = 50,
 	transitionDuration = 10,
+	dissipationShrinkDuration = 8,
+	maximumSizeScale = 2,
 	skyDarkenDuration = 15,
 	skyRestoreDuration = 12,
 	cloudStormCover = 0.95,
@@ -57,6 +59,7 @@ local clouds = nil;
 local restCloudState = nil;
 local activeCloudTween = nil;
 local tornadoPart = nil;
+local tornadoBaseSize = nil;
 local tornadoMovementConnection = nil;
 local tornadoTransparencyValue = nil;
 local tornadoTransparencyConnection = nil;
@@ -68,6 +71,7 @@ local captureCooldowns = setmetatable({}, {__mode = 'k'});
 local tornadoAffectedParts = setmetatable({}, {__mode = 'k'});
 local destructionTargets = {};
 local tornadoCenter = configuration.spawnPoint;
+local tornadoPathPosition = configuration.spawnPoint;
 local tornadoDirection = Vector3.xAxis;
 
 local function awaitTween(tween, duringTween)
@@ -171,6 +175,10 @@ local function applyTransparency(value)
 	tornadoTransparencyValue.Value = value;
 end;
 
+local function getCenterForSize(anchorPosition, size)
+	return anchorPosition + (size - tornadoBaseSize) * 0.5;
+end;
+
 local function stopTornadoMovement()
 	if tornadoMovementConnection then
 		tornadoMovementConnection:Disconnect();
@@ -259,6 +267,7 @@ local function createTornado()
 	end;
 
 	tornadoPart = template:Clone();
+	tornadoBaseSize = tornadoPart.Size;
 	tornadoPart.Anchored = true;
 	tornadoPart.CanCollide = false;
 	tornadoPart.CanTouch = false;
@@ -299,6 +308,7 @@ local function prepareDestructionTargets()
 		warn('TornadoSimulation: current map model was not found; tornado will move without damaging structures');
 
 		tornadoCenter = configuration.spawnPoint;
+		tornadoPathPosition = configuration.spawnPoint;
 		tornadoDirection = Vector3.xAxis;
 
 		return;
@@ -342,6 +352,7 @@ local function prepareDestructionTargets()
 		warn('TornadoSimulation: no destructible structures found; tornado will move without damaging structures');
 
 		tornadoCenter = configuration.spawnPoint;
+		tornadoPathPosition = configuration.spawnPoint;
 		tornadoDirection = Vector3.xAxis;
 
 		return;
@@ -352,6 +363,7 @@ local function prepareDestructionTargets()
 	local direction = leftDistance > rightDistance and -1 or 1;
 
 	tornadoCenter = configuration.spawnPoint;
+	tornadoPathPosition = configuration.spawnPoint;
 	tornadoDirection = Vector3.new(direction, 0, 0);
 end;
 
@@ -552,6 +564,9 @@ local function runTornado()
 	tornadoTransparencyTween = intensityTween;
 	tornadoMovementConnection = runService.Heartbeat:Connect(function(deltaTime)
 		movementElapsed += deltaTime;
+		local growthProgress = math.clamp(movementElapsed / configuration.intensityDuration, 0, 1);
+		local sizeScale = 1 + growthProgress * (math.max(configuration.maximumSizeScale, 1) - 1);
+		local size = tornadoBaseSize * sizeScale;
 
 		local speedVariation = math.noise(
 			movementElapsed * configuration.movementSpeedNoiseScale,
@@ -569,11 +584,13 @@ local function runTornado()
 		) - initialWander) * configuration.movementWanderAmplitude * 0.5;
 		local sideDirection = Vector3.new(-tornadoDirection.Z, 0, tornadoDirection.X);
 
-		tornadoCenter = configuration.spawnPoint
+		tornadoPathPosition = configuration.spawnPoint
 			+ tornadoDirection * movementDistance
 			+ sideDirection * wander;
+		tornadoCenter = getCenterForSize(tornadoPathPosition, size);
 
 		if tornadoPart and tornadoPart.Parent then
+			tornadoPart.Size = size;
 			tornadoPart.Position = tornadoCenter;
 		end;
 	end);
@@ -628,8 +645,19 @@ local function cleanupTornado()
 	stopTornadoMovement();
 
 	if tornadoPart and tornadoPart.Parent then
+		local shrinkTween = tweenService:Create(
+			tornadoPart,
+			TweenInfo.new(configuration.dissipationShrinkDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{
+				Size = Vector3.one,
+				Position = getCenterForSize(tornadoPathPosition, Vector3.one),
+			}
+		);
+
+		awaitTween(shrinkTween);
+
 		playTornadoTransition(
-			configuration.spawnPoint + Vector3.new(0, 100, 0),
+			getCenterForSize(configuration.spawnPoint + Vector3.new(0, 100, 0), Vector3.one),
 			0.99,
 			configuration.transitionDuration
 		);
@@ -655,12 +683,14 @@ local function cleanupTornado()
 	end;
 
 	tornadoPart = nil;
+	tornadoBaseSize = nil;
 	table.clear(tornadoEmitters);
 	table.clear(capturedParts);
 	table.clear(captureCooldowns);
 	table.clear(tornadoAffectedParts);
 	table.clear(destructionTargets);
 	tornadoCenter = configuration.spawnPoint;
+	tornadoPathPosition = configuration.spawnPoint;
 	tornadoDirection = Vector3.xAxis;
 
 	if clouds and clouds.Parent and restCloudState then
