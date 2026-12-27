@@ -18,8 +18,12 @@ local headingToText = load:WaitForChild('HeadingTo');
 local loadTitle = load:WaitForChild('Title');
 
 local animationConfiguration = {
-	scaleInDuration = 0.6,
-	scaleOutDuration = 0.5,
+	scaleInDuration = 0.85,
+	scaleOutDuration = 0.7,
+	scaleInEasingStyle = Enum.EasingStyle.Back,
+	scaleInEasingDirection = Enum.EasingDirection.Out,
+	scaleOutEasingStyle = Enum.EasingStyle.Back,
+	scaleOutEasingDirection = Enum.EasingDirection.In,
 	fadeDuration = 0.35,
 	easingStyle = Enum.EasingStyle.Quad,
 	easingDirection = Enum.EasingDirection.Out,
@@ -219,7 +223,7 @@ local function cancelActiveTweens()
 	end;
 end;
 
-local function tweenGroup(runId, duration, goals)
+local function tweenGroup(runId, duration, goals, easingStyle, easingDirection)
 	if runId ~= activeRun then
 		return false;
 	end;
@@ -235,7 +239,11 @@ local function tweenGroup(runId, duration, goals)
 	for _, entry in ipairs(goals) do
 		local tween = tweenService:Create(
 			entry.Object,
-			TweenInfo.new(duration, animationConfiguration.easingStyle, animationConfiguration.easingDirection),
+			TweenInfo.new(
+				duration,
+				easingStyle or animationConfiguration.easingStyle,
+				easingDirection or animationConfiguration.easingDirection
+			),
 			entry.Goals
 		);
 
@@ -360,7 +368,13 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds)
 	setVisualTransparency(true);
 	setElementVisibility(false);
 
-	if not tweenGroup(runId, animationConfiguration.scaleInDuration, makeScaleGoal(21)) then
+	if not tweenGroup(
+		runId,
+		animationConfiguration.scaleInDuration,
+		makeScaleGoal(21),
+		animationConfiguration.scaleInEasingStyle,
+		animationConfiguration.scaleInEasingDirection
+	) then
 		return;
 	end;
 
@@ -382,7 +396,13 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds)
 	stopRotation();
 	setElementVisibility(false);
 
-	if not tweenGroup(runId, animationConfiguration.scaleOutDuration, makeScaleGoal(0)) then
+	if not tweenGroup(
+		runId,
+		animationConfiguration.scaleOutDuration,
+		makeScaleGoal(0),
+		animationConfiguration.scaleOutEasingStyle,
+		animationConfiguration.scaleOutEasingDirection
+	) then
 		return;
 	end;
 

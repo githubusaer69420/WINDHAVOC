@@ -78,6 +78,7 @@ local cameraPart = workspace:WaitForChild('CameraPart');
 local playCameraPosition = cameraPart.Position;
 local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
 local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
+local generalLoadEvent = replicatedStorage:WaitForChild('GeneralLoad');
 local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
 
 local SoundModule = require(replicatedStorage:WaitForChild('SoundService'));
@@ -132,6 +133,9 @@ local selectorConfiguration = {
 	loadedHold = 0.4,
 	reloadSameMap = false,
 	preloadClasses = {'MeshPart', 'Decal', 'Texture', 'SurfaceAppearance', 'Sound'},
+	minimumEstimatedLoadSeconds = 1.5,
+	secondsPerPreloadAsset = 0.05,
+	maximumEstimatedLoadSeconds = 12,
 };
 
 local GameData = require(replicatedStorage:WaitForChild("GameData"));
@@ -692,7 +696,7 @@ local function swapMap(map)
 	return clone;
 end;
 
-local function preloadMap(container)
+local function getPreloadAssets(container)
 	local assets = {};
 
 	for _, descendant in container:GetDescendants() do
@@ -705,6 +709,32 @@ local function preloadMap(container)
 		end;
 	end;
 
+	return assets;
+end;
+
+local function estimateMapLoadDuration(map)
+	if loadedMapId == map.Id and not selectorConfiguration.reloadSameMap then
+		return selectorConfiguration.minimumEstimatedLoadSeconds;
+	end;
+
+	local mapTemplate = replicatedStorage:FindFirstChild(map.Id);
+
+	if not mapTemplate then
+		error('Cannot estimate loading time; map template "' .. map.Id .. '" was not found in ReplicatedStorage.');
+	end;
+
+	local assetCount = #getPreloadAssets(mapTemplate);
+
+	return math.clamp(
+		selectorConfiguration.minimumEstimatedLoadSeconds
+			+ assetCount * selectorConfiguration.secondsPerPreloadAsset,
+		selectorConfiguration.minimumEstimatedLoadSeconds,
+		selectorConfiguration.maximumEstimatedLoadSeconds
+	);
+end;
+
+local function preloadMap(container)
+	local assets = getPreloadAssets(container);
 	local total = #assets;
 
 	if total == 0 then return end;
@@ -723,7 +753,10 @@ end;
 local function beginLoad(map)
 	if loading then return end;
 
+	local estimatedLoadDuration = estimateMapLoadDuration(map);
+
 	loading = true;
+	generalLoadEvent:Fire(map.Name, estimatedLoadDuration);
 
 	loadButton.Visible = false;
 	selectorReturnButton.Visible = false;
