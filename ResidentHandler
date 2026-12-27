@@ -39,6 +39,7 @@ local configuration = {
 	neighborHeightRange = 6,
 	timeHorizon = 0.8,
 	steerAngles = {0, -20, 20, -40, 40, -65, 65, -90, 90},
+	steerInterval = 0.1;
 	conflictWeight = 10,
 	sideSwitchCost = 0.3,
 	probeDistance = 4.5,
@@ -51,6 +52,7 @@ local configuration = {
 	queueSpacing = 4,
 	queueCheckInterval = 0.1,
 	maxUpwardVelocity = 2,
+	roamPause = NumberRange.new(0.5, 2);
 	roamPadding = 3,
 	roamCandidateAttempts = 20,
 	maxRoamFloorDelta = 3.5,
@@ -145,7 +147,7 @@ local configuration = {
 	dependentFollowInterval = 0.5,
 
 	-- thoughts
-	thoughtCheckInterval = 0.5,
+	thoughtCheckInterval = 1,
 	thoughtRefresh = NumberRange.new(8, 14), -- seconds before a resident picks a new thought in the same status
 	thoughtStrongWindMph = 40,
 	thoughtViolentWindMph = 100,
@@ -1087,7 +1089,7 @@ local function moveToPoint(humanoid, rootPart, target, arriveDistance)
 
 			if escapePoint then
 				humanoid:MoveTo(escapePoint);
-				elapsed += runService.Heartbeat:Wait();
+				elapsed += task.wait(configuration.steerInterval);
 
 				continue;
 			end;
@@ -1126,7 +1128,7 @@ local function moveToPoint(humanoid, rootPart, target, arriveDistance)
 			humanoid:MoveTo(Vector3.new(point.X, target.Y, point.Z));
 		end;
 
-		local deltaTime = runService.Heartbeat:Wait();
+		local deltaTime = task.wait(configuration.steerInterval);
 
 		if yielding then
 			yieldTime += deltaTime;
@@ -1279,13 +1281,9 @@ local function isInsideDoorPlane(plane, position, margin)
 	return flatten(position - plane.Origin):Dot(plane.Inward) > margin;
 end;
 
-local roamDebug = true; -- turn off once fixed
+local roamDebug = false; -- turn off once fixed
 
 local function isPointNavigableInside(structure, originPosition, candidatePosition, expectedFloorY, relaxed, plane)
-	local boxSuccess, boxCFrame, boxSize = pcall(function()
-		return structure:GetBoundingBox();
-	end);
-
 	local bounds = getRoamBounds(structure);
 
 	if bounds then
@@ -1456,6 +1454,8 @@ local function roamInStructureFor(resident, structure, floorY, durationSeconds, 
 			if plane and anchorPosition and rootPart.Parent and not isInsideDoorPlane(plane, rootPart.Position, 0) then
 				walkDirect(humanoid, rootPart, anchorPosition);
 			end;
+
+			task.wait(math.min(random:NextNumber(configuration.roamPause.Min, configuration.roamPause.Max), math.max(deadline - os.clock(), 0)));
 		else
 			task.wait(0.25);
 		end;
@@ -3207,8 +3207,6 @@ local function watchForStorm()
 
 					if resident.outside and not resident.sawStorm then
 						resident.sawStorm = true;
-
-						print(configuration.stormSeenMessage);
 
 						startRetreat(resident);
 					elseif resident.isChild and resident.shelter and not resident.relocating then
