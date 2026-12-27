@@ -6,129 +6,263 @@ local runService = game:GetService('RunService');
 local tweenService = game:GetService('TweenService');
 
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
+local DebrisService = require(replicatedStorage:WaitForChild('DebrisService'));
 local terrain = workspace:WaitForChild('Terrain');
 local player = players.LocalPlayer;
 
 local configuration = {
 	spawnPoint = Vector3.new(109.55, 27.45, 49.65),
-	intensityDuration = 120,
-	transitionDuration = 10,
-	dissipationShrinkDuration = 8,
-	maximumSizeScale = 50,
 	startDelay = 15,
 	cloudLeadTime = 10,
 	skyDarkenDuration = 15,
-	skyRestoreDuration = 12,
+	skyRestoreDuration = 14,
 	cloudStormCover = 0.95,
 	cloudStormDensity = 0.8,
 	cloudStormColor = Color3.fromRGB(70, 74, 82),
 	cloudNormalCover = 0.45,
 	cloudNormalDensity = 0.5,
 	cloudNormalColor = Color3.fromRGB(255, 255, 255),
-	captureRadius = 75,
-	captureHeight = 90,
-	maxCapturedParts = 64,
-	damageRadius = 140,
-	damageInterval = 0.35,
-	maxDamageAttemptsPerTick = 40,
-	maxDestroyedPartsPerTick = 8,
-	baseDamage = 18,
-	maximumIntensityDamageScale = 3,
-	movementSpeed = 4,
-	movementSpeedVariation = 0.2,
-	movementSpeedNoiseScale = 0.08,
-	movementWanderAmplitude = 35,
-	movementWanderWavelength = 240,
-	orbitDuration = 4,
-	orbitRadiusMin = 6,
-	orbitRadiusMax = 22,
-	orbitSpeed = 48,
-	liftSpeed = 42,
-	releaseSpeed = 70,
-	releaseLiftSpeed = 80,
-	captureCooldown = 3,
-	vulnerability = {
-		Roof = 2.2,
-		Walls = 1.4,
-		Windows = 2.4,
-		Doors = 2,
-		Decorations = 3.2,
-		Glass = 5,
+	maximumSizeScale = 75,
+	descendHeight = 100,
+	leanAngle = 18,
+	maxEmitterRateScale = 3,
+	lifecycle = {
+		{ time = 0, intensity = 0, width = 0.01, opacity = 0, lift = 1, lean = 0.6, },
+		{ time = 12, intensity = 0.28, width = 0.03, opacity = 0.35, lift = 0, lean = 0.4, },
+		{ time = 28, intensity = 0.55, width = 0.15, opacity = 0.65, lift = 0, lean = 0.2, },
+		{ time = 55, intensity = 1, width = 0.75, opacity = 0.95, lift = 0, lean = 0.05, },
+		{ time = 72, intensity = 1, width = 1, opacity = 1, lift = 0, lean = 0, },
+		{ time = 105, intensity = 1, width = 0.92, opacity = 1, lift = 0, lean = 0, },
+		{ time = 126, intensity = 0.7, width = 0.45, opacity = 0.88, lift = 0, lean = 0.2, },
+		{ time = 143, intensity = 0.42, width = 0.12, opacity = 0.65, lift = 0.05, lean = 0.6, },
+		{ time = 156, intensity = 0.2, width = 0.025, opacity = 0.35, lift = 0.45, lean = 1, },
+		{ time = 166, intensity = 0, width = 0.005, opacity = 0, lift = 1, lean = 1, },
 	},
+	phaseSchedule = {
+		{ phase = 'Tornado Touchdown', endsAt = 16, },
+		{ phase = 'Tornado Intensification', endsAt = 55, },
+		{ phase = 'Tornado Peak', endsAt = 110, },
+		{ phase = 'Tornado Weakening', endsAt = 140, },
+		{ phase = 'Tornado Dissipation', endsAt = 166, },
+	},
+	peakWindMph = 230,
+	translationWindMph = 35,
+	eyeWindRatio = 0.9,
+	coreRadiusMin = 6,
+	coreRadiusMax = 38,
+	outerDecay = 0.75,
+	outerRadiusScale = 6.5,
+	edgeFadeStart = 0.75,
+	inflowRatio = 0.45,
+	updraftRatio = 0.6,
+	gustAmount = 0.12,
+	gustScale = 0.06,
+	gustSpeed = 1.4,
+	subVortexCount = 4,
+	subVortexOrbitRatio = 0.85,
+	subVortexRadiusRatio = 0.35,
+	subVortexSpin = 1.7,
+	subVortexBoostMph = 50,
+	movementSpeed = 4.5,
+	movementSpeedVariation = 0.35,
+	movementNoiseScale = 0.06,
+	depthWander = 22,
+	depthWanderWavelength = 180,
+	lateTurnStart = 118,
+	lateTurnDepth = 28,
+	wobbleRadius = 5,
+	wobbleSpeed = 0.55,
+	damageInterval = 0.15,
+	maxDamageAttemptsPerTick = 90,
+	maxDestroyedPartsPerTick = 10,
+	instantDestroyMph = 200,
+	instantDestroyHealthScale = 3,
+	damageRate = 1.8,
+	damageCurve = 1.6,
+	failureThresholdMph = {
+		Roof = 95,
+		Walls = 130,
+		Windows = 80,
+		Doors = 95,
+		Decorations = 65,
+		Glass = 70,
+	},
+	windToStuds = 0.7,
+	maxLiftedParts = 110,
+	debrisScanInterval = 0.2,
+	liftStartMph = 70,
+	releaseMph = 45,
+	maxAirTime = 9,
+	throwHeight = 75,
+	debrisResponse = 2.8,
+	captureCooldown = 3,
 };
 
 local running = false;
+local currentPhase = 'Idle';
 local clouds = nil;
 local restCloudState = nil;
 local activeCloudTween = nil;
 local tornadoPart = nil;
 local tornadoBaseSize = nil;
-local tornadoMovementConnection = nil;
-local tornadoTransparencyValue = nil;
-local tornadoTransparencyConnection = nil;
-local tornadoTransparencyTween = nil;
-local tornadoIntensityConnection = nil;
+local tornadoBaseRotation = CFrame.identity;
 local tornadoEmitters = {};
-local capturedParts = setmetatable({}, {__mode = 'k'});
+local liftedParts = {};
+local liftedCount = 0;
 local captureCooldowns = setmetatable({}, {__mode = 'k'});
 local tornadoAffectedParts = setmetatable({}, {__mode = 'k'});
 local destructionTargets = {};
 local tornadoCenter = configuration.spawnPoint;
-local tornadoPathPosition = configuration.spawnPoint;
-local tornadoDirection = Vector3.xAxis;
-local currentPhase = 'Idle';
+local travelDirection = Vector3.xAxis;
+local translationFactor = 0;
+local currentIntensity = 0;
+local currentCoreRadius = configuration.coreRadiusMin;
+local subVortexAngle = 0;
+local lifecycleSlopes = {};
 
 local function setPhase(phase)
 	currentPhase = phase;
 end;
 
-local function awaitTween(tween, duringTween)
-	local completedEvent = Instance.new('BindableEvent');
-	local playbackState = nil;
-	local connection = tween.Completed:Connect(function(state)
-		playbackState = state;
-		completedEvent:Fire();
-	end);
+local function smoothStep(value)
+	local t = math.clamp(value, 0, 1);
 
-	tween:Play();
+	return t * t * t * (t * (t * 6 - 15) + 10);
+end;
 
-	local preparationFinished = false;
-	local preparationError = nil;
-	local preparationEvent = duringTween and Instance.new('BindableEvent') or nil;
+local function buildLifecycleSlopes()
+	local keys = configuration.lifecycle;
 
-	if duringTween then
-		task.spawn(function()
-			local success, message = pcall(duringTween);
+	for _, field in {'intensity', 'width', 'opacity', 'lift', 'lean'} do
+		local slopes = {};
 
-			if not success then
-				preparationError = message;
+		for index = 1, #keys do
+			if index == 1 or index == #keys then
+				slopes[index] = 0;
+
+				continue;
 			end;
 
-			preparationFinished = true;
-			preparationEvent:Fire();
-		end);
-	end;
+			local before = (keys[index][field] - keys[index - 1][field]) / (keys[index].time - keys[index - 1].time);
+			local after = (keys[index + 1][field] - keys[index][field]) / (keys[index + 1].time - keys[index].time);
 
-	if not playbackState then
-		completedEvent.Event:Wait();
-	end;
-
-	connection:Disconnect();
-	completedEvent:Destroy();
-
-	if preparationEvent then
-		if not preparationFinished then
-			preparationEvent.Event:Wait();
+			slopes[index] = before * after > 0 and 2 * before * after / (before + after) or 0;
 		end;
 
-		preparationEvent:Destroy();
+		lifecycleSlopes[field] = slopes;
+	end;
+end;
 
-		if preparationError then
-			error(preparationError);
+local function sampleLifecycle(elapsed)
+	local keys = configuration.lifecycle;
+	local index = 1;
+
+	while index < #keys - 1 and elapsed >= keys[index + 1].time do
+		index += 1;
+	end;
+
+	local first = keys[index];
+	local second = keys[index + 1];
+	local span = second.time - first.time;
+	local t = math.clamp((elapsed - first.time) / span, 0, 1);
+	local t2 = t * t;
+	local t3 = t2 * t;
+	local state = {};
+
+	for field, slopes in lifecycleSlopes do
+		state[field] = math.clamp(
+			(2 * t3 - 3 * t2 + 1) * first[field]
+				+ (t3 - 2 * t2 + t) * span * slopes[index]
+				+ (-2 * t3 + 3 * t2) * second[field]
+				+ (t3 - t2) * span * slopes[index + 1],
+			0,
+			1
+		);
+	end;
+
+	return state;
+end;
+
+local function getPhaseAt(elapsed)
+	for _, entry in configuration.phaseSchedule do
+		if elapsed < entry.endsAt then
+			return entry.phase;
 		end;
 	end;
 
-	return playbackState;
+	return 'Tornado Dissipation';
+end;
+
+local function sampleWind(position)
+	if currentIntensity <= 0 then
+		return Vector3.zero, 0;
+	end;
+
+	local offsetX = position.X - tornadoCenter.X;
+	local offsetZ = position.Z - tornadoCenter.Z;
+	local distance = math.sqrt(offsetX * offsetX + offsetZ * offsetZ);
+	local core = currentCoreRadius;
+	local outer = core * configuration.outerRadiusScale;
+
+	if distance >= outer then
+		return Vector3.zero, 0;
+	end;
+
+	local radial = distance > 0.001 and Vector3.new(offsetX / distance, 0, offsetZ / distance) or Vector3.xAxis;
+	local tangent = Vector3.new(radial.Z, 0, -radial.X);
+	local profile;
+	local inflow;
+
+	if distance <= core then
+		local ratio = distance / core;
+
+		profile = configuration.eyeWindRatio + (1 - configuration.eyeWindRatio) * smoothStep(ratio);
+		inflow = configuration.inflowRatio * ratio;
+	else
+		profile = (core / distance) ^ configuration.outerDecay;
+		inflow = configuration.inflowRatio;
+	end;
+
+	local fadeStart = outer * configuration.edgeFadeStart;
+	local edge = 1 - smoothStep((distance - fadeStart) / (outer - fadeStart));
+	local speed = configuration.peakWindMph * profile * currentIntensity;
+	local subRadius = core * configuration.subVortexRadiusRatio;
+	local subStrength = smoothStep((currentIntensity - 0.5) / 0.5);
+
+	if subStrength > 0 and distance < core * 2 then
+		for index = 1, configuration.subVortexCount do
+			local angle = subVortexAngle + index / configuration.subVortexCount * math.pi * 2;
+			local subX = offsetX - math.cos(angle) * core * configuration.subVortexOrbitRatio;
+			local subZ = offsetZ - math.sin(angle) * core * configuration.subVortexOrbitRatio;
+			local falloff = math.exp(-(subX * subX + subZ * subZ) / (subRadius * subRadius));
+
+			speed += configuration.subVortexBoostMph * falloff * subStrength;
+		end;
+	end;
+
+	local gust = math.noise(
+		position.X * configuration.gustScale,
+		position.Z * configuration.gustScale,
+		os.clock() * configuration.gustSpeed
+	);
+
+	speed *= (1 + math.clamp(gust, -1, 1) * configuration.gustAmount) * edge;
+
+	local direction = (tangent - radial * inflow).Unit;
+	local velocity = direction * speed
+		+ travelDirection * (configuration.translationWindMph * translationFactor * profile * edge);
+	local updraftReach = math.clamp(1 - distance / (core * 2.5), 0, 1);
+	local mph = velocity.Magnitude;
+
+	velocity += Vector3.new(0, mph * configuration.updraftRatio * updraftReach, 0);
+
+	return velocity, mph;
+end;
+
+local function getDebrisVelocity(position)
+	local velocity = sampleWind(position);
+
+	return velocity * configuration.windToStuds;
 end;
 
 local function prepareClouds()
@@ -166,97 +300,14 @@ local function tweenClouds(state, duration)
 
 	activeCloudTween = tweenService:Create(
 		clouds,
-		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		TweenInfo.new(duration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
 		{
 			Cover = state.Cover,
 			Density = state.Density,
 			Color = state.Color,
 		}
 	);
-
-	return activeCloudTween;
-end;
-
-local function applyTransparency(value)
-	if not tornadoTransparencyValue then return end;
-
-	tornadoTransparencyValue.Value = value;
-end;
-
-local function getCenterForSize(anchorPosition, size)
-	return anchorPosition + (size - tornadoBaseSize) * 0.5;
-end;
-
-local function stopTornadoMovement()
-	if tornadoMovementConnection then
-		tornadoMovementConnection:Disconnect();
-		tornadoMovementConnection = nil;
-	end;
-end;
-
-local function playTornadoTransition(position, transparency, duration)
-	if not tornadoPart or not tornadoPart.Parent or not tornadoTransparencyValue then return false end;
-
-	stopTornadoMovement();
-
-	if tornadoTransparencyTween then
-		tornadoTransparencyTween:Cancel();
-		tornadoTransparencyTween = nil;
-	end;
-
-	local positionTween = tweenService:Create(
-		tornadoPart,
-		TweenInfo.new(duration, Enum.EasingStyle.Linear),
-		{Position = position}
-	);
-	local transparencyTween = tweenService:Create(
-		tornadoTransparencyValue,
-		TweenInfo.new(duration, Enum.EasingStyle.Linear),
-		{Value = transparency}
-	);
-	local completedEvent = Instance.new('BindableEvent');
-	local remaining = 2;
-	local allCompleted = true;
-	local finished = false;
-
-	tornadoTransparencyTween = transparencyTween;
-
-	local function onTweenCompleted(playbackState)
-		if playbackState ~= Enum.PlaybackState.Completed then
-			allCompleted = false;
-		end;
-
-		remaining -= 1;
-
-		if remaining == 0 then
-			finished = true;
-			completedEvent:Fire(allCompleted);
-		end;
-	end;
-
-	local positionConnection = positionTween.Completed:Connect(onTweenCompleted);
-	local transparencyConnection = transparencyTween.Completed:Connect(onTweenCompleted);
-
-	positionTween:Play();
-	transparencyTween:Play();
-
-	local success;
-
-	if finished then
-		success = allCompleted;
-	else
-		success = completedEvent.Event:Wait();
-	end;
-
-	positionConnection:Disconnect();
-	transparencyConnection:Disconnect();
-	completedEvent:Destroy();
-
-	if tornadoTransparencyTween == transparencyTween then
-		tornadoTransparencyTween = nil;
-	end;
-
-	return success and tornadoPart and tornadoPart.Parent ~= nil;
+	activeCloudTween:Play();
 end;
 
 local function createTornado()
@@ -276,48 +327,66 @@ local function createTornado()
 
 	tornadoPart = template:Clone();
 	tornadoBaseSize = tornadoPart.Size;
+	tornadoBaseRotation = tornadoPart.CFrame.Rotation;
 	tornadoPart.Anchored = true;
 	tornadoPart.CanCollide = false;
 	tornadoPart.CanTouch = false;
-	tornadoPart.Position = configuration.spawnPoint + Vector3.new(0, 100, 0);
-	tornadoPart.Parent = workspace;
-	tornadoEmitters = {};
+	tornadoPart.CanQuery = false;
+	tornadoPart.Position = configuration.spawnPoint + Vector3.new(0, configuration.descendHeight, 0);
+	table.clear(tornadoEmitters);
 
 	for _, descendant in tornadoPart:GetDescendants() do
 		if descendant:IsA('ParticleEmitter') then
-			table.insert(tornadoEmitters, descendant);
+			table.insert(tornadoEmitters, {
+				emitter = descendant,
+				rate = descendant.Rate,
+			});
+			descendant.Transparency = NumberSequence.new(0.99);
 		end;
 	end;
 
-	tornadoTransparencyValue = Instance.new('NumberValue');
-	tornadoTransparencyValue.Value = 0.99;
-	tornadoTransparencyConnection = tornadoTransparencyValue.Changed:Connect(function(value)
-		local sequence = NumberSequence.new(value);
-
-		for _, emitter in tornadoEmitters do
-			if emitter.Parent then
-				emitter.Transparency = sequence;
-			end;
-		end;
-	end);
-
-	applyTransparency(0.99);
+	tornadoPart.Parent = workspace;
 
 	return true;
 end;
 
+local function updateTornadoVisual(state)
+	if not tornadoPart or not tornadoPart.Parent then return end;
+
+	local sizeScale = 1 + state.width * (math.max(configuration.maximumSizeScale, 1) - 1);
+	local lean = math.rad(configuration.leanAngle) * state.lean;
+	local position = tornadoCenter + Vector3.new(0, state.lift * configuration.descendHeight, 0);
+
+	tornadoPart.Size = Vector3.new(
+		tornadoBaseSize.X * sizeScale,
+		tornadoBaseSize.Y,
+		tornadoBaseSize.Z * sizeScale
+	);
+	tornadoPart.CFrame = CFrame.new(position)
+		* CFrame.Angles(lean * travelDirection.Z, 0, -lean * travelDirection.X)
+		* tornadoBaseRotation;
+
+	local transparency = math.clamp(0.99 * (1 - state.opacity), 0, 0.99);
+	local rateScale = 1 + state.width * (configuration.maxEmitterRateScale - 1);
+	local sequence = NumberSequence.new(transparency);
+
+	for _, entry in tornadoEmitters do
+		if entry.emitter.Parent then
+			entry.emitter.Transparency = sequence;
+			entry.emitter.Rate = entry.rate * rateScale;
+		end;
+	end;
+end;
+
 local function prepareDestructionTargets()
 	table.clear(destructionTargets);
+	travelDirection = Vector3.xAxis;
 
 	local currentMap = workspace:FindFirstChild('CurrentMap');
 	local village = currentMap and currentMap:FindFirstChildOfClass('Model');
 
 	if not village then
 		warn('TornadoSimulation: current map model was not found; tornado will move without damaging structures');
-
-		tornadoCenter = configuration.spawnPoint;
-		tornadoPathPosition = configuration.spawnPoint;
-		tornadoDirection = Vector3.xAxis;
 
 		return;
 	end;
@@ -328,11 +397,11 @@ local function prepareDestructionTargets()
 	for _, structureModel in village:GetChildren() do
 		if not structureModel:IsA('Model') or not DestructionService.InitStructure(structureModel) then continue end;
 
-		local structurePosition = structureModel:GetPivot().Position;
+		local boxCFrame, boxSize = structureModel:GetBoundingBox();
 		local entries = {};
 
-		minX = math.min(minX, structurePosition.X);
-		maxX = math.max(maxX, structurePosition.X);
+		minX = math.min(minX, boxCFrame.Position.X);
+		maxX = math.max(maxX, boxCFrame.Position.X);
 
 		for _, descendant in structureModel:GetDescendants() do
 			if not descendant:IsA('BasePart') then continue end;
@@ -340,18 +409,22 @@ local function prepareDestructionTargets()
 			local category = descendant.Material == Enum.Material.Glass and 'Glass' or descendant.Parent.Name;
 			local record = DestructionService.GetPartRecord(structureModel.Name, descendant.Name);
 
-			if record and configuration.vulnerability[category] then
+			if record and configuration.failureThresholdMph[category] then
 				table.insert(entries, {
-					PartName = descendant.Name,
-					Category = category,
+					partName = descendant.Name,
+					category = category,
+					position = descendant.Position,
+					resistance = 0.85 + math.random() * 0.3,
 				});
 			end;
 		end;
 
 		if #entries > 0 then
 			table.insert(destructionTargets, {
-				Model = structureModel,
-				Entries = entries,
+				model = structureModel,
+				entries = entries,
+				position = boxCFrame.Position,
+				radius = math.max(boxSize.X, boxSize.Z) * 0.5,
 			});
 		end;
 	end;
@@ -359,183 +432,153 @@ local function prepareDestructionTargets()
 	if #destructionTargets == 0 then
 		warn('TornadoSimulation: no destructible structures found; tornado will move without damaging structures');
 
-		tornadoCenter = configuration.spawnPoint;
-		tornadoPathPosition = configuration.spawnPoint;
-		tornadoDirection = Vector3.xAxis;
-
 		return;
 	end;
 
 	local leftDistance = math.abs(configuration.spawnPoint.X - minX);
 	local rightDistance = math.abs(maxX - configuration.spawnPoint.X);
-	local direction = leftDistance > rightDistance and -1 or 1;
 
-	tornadoCenter = configuration.spawnPoint;
-	tornadoPathPosition = configuration.spawnPoint;
-	tornadoDirection = Vector3.new(direction, 0, 0);
+	travelDirection = leftDistance > rightDistance and -Vector3.xAxis or Vector3.xAxis;
 end;
 
-local function releasePart(part, track, launch)
-	if track.Mover and track.Mover.Parent then
-		track.Mover:Destroy();
+local function damageNearbyStructures()
+	local pendingLimit = DestructionService.configuration.throttle.maxPendingForDamage;
+
+	if DestructionService.GetPendingCount() >= pendingLimit then return end;
+
+	local outer = currentCoreRadius * configuration.outerRadiusScale;
+	local candidates = {};
+
+	for _, structure in destructionTargets do
+		if not structure.model.Parent then continue end;
+
+		local offset = structure.position - tornadoCenter;
+
+		if Vector3.new(offset.X, 0, offset.Z).Magnitude - structure.radius > outer then continue end;
+
+		for _, entry in structure.entries do
+			local record = DestructionService.GetPartRecord(structure.model.Name, entry.partName);
+
+			if not record or record.AlreadyDestroyed then continue end;
+
+			local _, mph = sampleWind(entry.position);
+			local threshold = configuration.failureThresholdMph[entry.category] * entry.resistance;
+
+			if mph > threshold then
+				table.insert(candidates, {
+					model = structure.model,
+					entry = entry,
+					record = record,
+					mph = mph,
+					threshold = threshold,
+				});
+			end;
+		end;
 	end;
 
-	capturedParts[part] = nil;
+	table.sort(candidates, function(a, b)
+		return a.mph > b.mph;
+	end);
+
+	local destroyed = 0;
+
+	for index, candidate in candidates do
+		if index > configuration.maxDamageAttemptsPerTick
+			or destroyed >= configuration.maxDestroyedPartsPerTick then
+			break;
+		end;
+
+		local category = candidate.entry.category;
+		local maxHealth = DestructionService.configuration.maxHealthTable[category] or 100;
+		local damage;
+
+		if candidate.mph >= configuration.instantDestroyMph then
+			damage = maxHealth * configuration.instantDestroyHealthScale;
+		else
+			local range = math.max(configuration.instantDestroyMph - candidate.threshold, 1);
+			local excess = math.clamp((candidate.mph - candidate.threshold) / range, 0.05, 1);
+
+			damage = maxHealth * excess ^ configuration.damageCurve * configuration.damageRate * configuration.damageInterval;
+		end;
+
+		local result = DestructionService.TakeDamage(candidate.model, candidate.entry.partName, damage);
+
+		if result == 'Destroyed' and candidate.record.AlreadyDestroyed then
+			destroyed += 1;
+		end;
+	end;
+end;
+
+local function releasePart(part)
+	if not liftedParts[part] then return end;
+
+	liftedParts[part] = nil;
+	liftedCount -= 1;
 	captureCooldowns[part] = os.clock() + configuration.captureCooldown;
-
-	if not launch or not part.Parent or not part:IsDescendantOf(workspace) then return end;
-
-	local offset = Vector3.new(
-		part.Position.X - tornadoCenter.X,
-		0,
-		part.Position.Z - tornadoCenter.Z
-	);
-	local tangent = offset.Magnitude > 0.001
-		and Vector3.new(-offset.Z, 0, offset.X).Unit
-		or Vector3.xAxis;
-
-	part.AssemblyLinearVelocity = tangent * configuration.releaseSpeed
-		+ Vector3.new(0, configuration.releaseLiftSpeed, 0);
 end;
 
-local function releaseAllParts()
-	for part, track in capturedParts do
-		releasePart(part, track, true);
-	end;
-end;
-
-local function updateCapturedParts()
-	local now = os.clock();
-	local activeCount = 0;
-
-	for part, track in capturedParts do
-		if not part.Parent or not part:IsDescendantOf(workspace) then
-			releasePart(part, track, false);
-
-			continue;
-		end;
-
-		local elapsed = now - track.StartedAt;
-
-		if elapsed >= configuration.orbitDuration then
-			releasePart(part, track, true);
-
-			continue;
-		end;
-
-		activeCount += 1;
-
-		local progress = elapsed / configuration.orbitDuration;
-		local angle = track.Angle + progress * math.pi * 4;
-		local target = tornadoCenter + Vector3.new(
-			math.cos(angle) * track.Radius,
-			math.min(track.StartY + progress * 65, tornadoCenter.Y + 80) - tornadoCenter.Y,
-			math.sin(angle) * track.Radius
-		);
-		local tangent = Vector3.new(-math.sin(angle), 0, math.cos(angle));
-
-		track.Mover.Position = target;
-		part.AssemblyLinearVelocity = tangent * configuration.orbitSpeed
-			+ Vector3.new(0, configuration.liftSpeed, 0);
-	end;
-
-	if activeCount >= configuration.maxCapturedParts then return end;
-
+local function scanDebris()
 	local currentMap = workspace:FindFirstChild('CurrentMap');
 	local debrisFolder = currentMap and currentMap:FindFirstChild('Debris');
 
 	if not debrisFolder then return end;
 
+	local now = os.clock();
+
 	for _, part in debrisFolder:GetChildren() do
-		if activeCount >= configuration.maxCapturedParts then break end;
+		if liftedCount >= configuration.maxLiftedParts then break end;
 		if not part:IsA('BasePart') or part.Anchored or not part:GetAttribute('DebrisType') then continue end;
-		if part:GetAttribute('Stuck') or capturedParts[part] then continue end;
+		if part:GetAttribute('Stuck') or liftedParts[part] then continue end;
 
 		local cooldownUntil = captureCooldowns[part];
 
 		if cooldownUntil and cooldownUntil > now then continue end;
 
-		local offset = part.Position - tornadoCenter;
-		local horizontalDistance = Vector3.new(offset.X, 0, offset.Z).Magnitude;
+		local _, mph = sampleWind(part.Position);
 
-		if horizontalDistance > configuration.captureRadius
-			or math.abs(offset.Y) > configuration.captureHeight then
-			continue;
-		end;
+		if mph < configuration.liftStartMph then continue end;
 
-		local mover = Instance.new('BodyPosition');
+		local volume = part.Size.X * part.Size.Y * part.Size.Z;
 
-		mover.Name = 'TornadoCapture';
-		mover.MaxForce = Vector3.one * math.huge;
-		mover.P = 5000;
-		mover.D = 500;
-		mover.Parent = part;
-
-		capturedParts[part] = {
-			Mover = mover,
-			StartedAt = now,
-			Angle = math.atan2(offset.Z, offset.X),
-			Radius = math.clamp(horizontalDistance, configuration.orbitRadiusMin, configuration.orbitRadiusMax),
-			StartY = math.max(part.Position.Y, tornadoCenter.Y),
+		liftedParts[part] = {
+			startedAt = now,
+			heaviness = math.clamp(volume ^ (1 / 3) / 3, 0.6, 4),
 		};
+		liftedCount += 1;
 		part:SetAttribute('TornadoLifted', true);
 		tornadoAffectedParts[part] = true;
-
-		activeCount += 1;
 	end;
 end;
 
-local function damageNearbyStructures(intensity)
-	local pendingLimit = DestructionService.configuration.throttle.maxPendingForDamage;
+local function updateLiftedParts(deltaTime)
+	local now = os.clock();
 
-	if DestructionService.GetPendingCount() >= pendingLimit then return end;
+	for part, track in liftedParts do
+		if not part.Parent or part.Anchored or not part:IsDescendantOf(workspace) or part:GetAttribute('Stuck') then
+			releasePart(part);
 
-	local attempts = 0;
-	local destroyed = 0;
-
-	for _, structure in destructionTargets do
-		if attempts >= configuration.maxDamageAttemptsPerTick
-			or destroyed >= configuration.maxDestroyedPartsPerTick then
-			break;
+			continue;
 		end;
 
-		local model = structure.Model;
+		local velocity, mph = sampleWind(part.Position);
 
-		if not model.Parent then continue end;
+		if mph < configuration.releaseMph or now - track.startedAt > configuration.maxAirTime then
+			releasePart(part);
 
-		local offset = model:GetPivot().Position - tornadoCenter;
-		local distance = Vector3.new(offset.X, 0, offset.Z).Magnitude;
-
-		if distance > configuration.damageRadius then continue end;
-
-		local proximity = 1 - distance / configuration.damageRadius;
-		local intensityScale = 0.25 + intensity * (configuration.maximumIntensityDamageScale - 0.25);
-		local damageScale = intensityScale * (0.25 + proximity * 0.75);
-		local startIndex = math.random(1, #structure.Entries);
-
-		for entryOffset = 0, #structure.Entries - 1 do
-			if attempts >= configuration.maxDamageAttemptsPerTick
-				or destroyed >= configuration.maxDestroyedPartsPerTick then
-				break;
-			end;
-
-			local entry = structure.Entries[(startIndex + entryOffset - 1) % #structure.Entries + 1];
-			local record = DestructionService.GetPartRecord(model.Name, entry.PartName);
-
-			if not record or record.AlreadyDestroyed then continue end;
-
-			attempts += 1;
-
-			local damage = configuration.baseDamage
-				* configuration.vulnerability[entry.Category]
-				* damageScale
-				* (0.75 + math.random() * 0.5);
-			local result = DestructionService.TakeDamage(model, entry.PartName, damage);
-
-			if result == 'Destroyed' and record.AlreadyDestroyed then
-				destroyed += 1;
-			end;
+			continue;
 		end;
+
+		local target = velocity * configuration.windToStuds;
+
+		if part.Position.Y - tornadoCenter.Y > configuration.throwHeight then
+			target = Vector3.new(target.X, -15, target.Z);
+		end;
+
+		local blend = 1 - math.exp(-configuration.debrisResponse / track.heaviness * deltaTime);
+		local support = math.clamp(mph / 150 / track.heaviness * 1.5, 0, 1);
+
+		part.AssemblyLinearVelocity = part.AssemblyLinearVelocity:Lerp(target, blend)
+			+ Vector3.new(0, workspace.Gravity * support * deltaTime, 0);
 	end;
 end;
 
@@ -543,104 +586,102 @@ local function runTornado()
 	task.wait(math.max(configuration.startDelay - configuration.cloudLeadTime, 0));
 	setPhase('Tornado Formation');
 	prepareClouds();
-
-	local cloudTween = tweenClouds({
+	tweenClouds({
 		Cover = configuration.cloudStormCover,
 		Density = configuration.cloudStormDensity,
 		Color = configuration.cloudStormColor,
 	}, configuration.skyDarkenDuration);
 
-	if awaitTween(cloudTween, prepareDestructionTargets) ~= Enum.PlaybackState.Completed then return end;
+	local darkenStartedAt = os.clock();
+
+	prepareDestructionTargets();
+	task.wait(math.max(configuration.skyDarkenDuration - (os.clock() - darkenStartedAt), 0));
+
 	if not createTornado() then return end;
-	if not playTornadoTransition(configuration.spawnPoint, 0.87, configuration.transitionDuration) then return end;
 
-	local intensityTween = tweenService:Create(
-		tornadoTransparencyValue,
-		TweenInfo.new(configuration.intensityDuration, Enum.EasingStyle.Linear),
-		{Value = 0}
-	);
-	local intensityFinished = false;
-	local intensityConnection = intensityTween.Completed:Connect(function(state)
-		intensityFinished = state == Enum.PlaybackState.Completed;
-	end);
-	tornadoIntensityConnection = intensityConnection;
-	local intensityStartedAt = os.clock();
-	local nextDamageTime = intensityStartedAt;
-	local movementElapsed = 0;
-	local movementDistance = 0;
-	local movementSeed = math.random(1, 10000);
-	local initialWander = math.noise(0, movementSeed, 10);
+	buildLifecycleSlopes();
+	DebrisService.SetWindProvider(getDebrisVelocity);
 
-	tornadoTransparencyTween = intensityTween;
-	setPhase('Tornado Intensification');
-	tornadoMovementConnection = runService.Heartbeat:Connect(function(deltaTime)
-		movementElapsed += deltaTime;
-		local growthProgress = math.clamp(movementElapsed / configuration.intensityDuration, 0, 1);
-		local sizeScale = 1 + growthProgress * (math.max(configuration.maximumSizeScale, 1) - 1);
-		local size = Vector3.new(
-			tornadoBaseSize.X * sizeScale,
-			tornadoBaseSize.Y,
-			tornadoBaseSize.Z * sizeScale
-		);
+	local keys = configuration.lifecycle;
+	local duration = keys[#keys].time;
+	local seed = math.random(1, 10000) + 0.5;
+	local initialWander = math.noise(0, seed, 0.37);
+	local sideDirection = Vector3.new(-travelDirection.Z, 0, travelDirection.X);
+	local forward = travelDirection;
+	local turnSide = math.random() < 0.5 and -1 or 1;
+	local elapsed = 0;
+	local travelled = 0;
+	local nextDamageTime = 0;
+	local nextScanTime = 0;
+	local lastCenter = configuration.spawnPoint;
 
-		local speedVariation = math.noise(
-			movementElapsed * configuration.movementSpeedNoiseScale,
-			movementSeed,
-			0
-		) * math.clamp(configuration.movementSpeedVariation, 0, 1);
-		local speedMultiplier = math.max(0.1, 1 + speedVariation);
+	while elapsed < duration do
+		local deltaTime = math.min(runService.Heartbeat:Wait(), 0.1);
 
-		movementDistance += math.max(configuration.movementSpeed, 0) * speedMultiplier * deltaTime;
+		elapsed += deltaTime;
 
-		local wander = (math.noise(
-			movementDistance / math.max(configuration.movementWanderWavelength, 1),
-			movementSeed,
-			10
-		) - initialWander) * configuration.movementWanderAmplitude * 0.5;
-		local sideDirection = Vector3.new(-tornadoDirection.Z, 0, tornadoDirection.X);
+		local state = sampleLifecycle(elapsed);
+		local speedNoise = math.clamp(math.noise(elapsed * configuration.movementNoiseScale, seed, 0.71) * 2, -1, 1);
+		local grounded = 1 - state.lift;
+		local speed = configuration.movementSpeed
+			* (1 + speedNoise * configuration.movementSpeedVariation)
+			* (0.35 + 0.65 * smoothStep(elapsed / 30))
+			* (0.4 + 0.6 * smoothStep(state.intensity * 1.6));
 
-		tornadoPathPosition = configuration.spawnPoint
-			+ tornadoDirection * movementDistance
-			+ sideDirection * wander;
-		tornadoCenter = getCenterForSize(tornadoPathPosition, size);
+		travelled += speed * deltaTime;
 
-		if tornadoPart and tornadoPart.Parent then
-			tornadoPart.Size = size;
-			tornadoPart.Position = tornadoCenter;
-		end;
-	end);
-	intensityTween:Play();
+		local wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
+			* configuration.depthWander * 2;
+		local lateTurn = smoothStep((elapsed - configuration.lateTurnStart) / (duration - configuration.lateTurnStart))
+			* configuration.lateTurnDepth * turnSide;
+		local wobbleAngle = elapsed * configuration.wobbleSpeed * math.pi * 2 * 0.35;
+		local wobbleSize = configuration.wobbleRadius * (1.2 - state.width * 0.8) * smoothStep(elapsed / 20);
+		local wobble = Vector3.new(math.cos(wobbleAngle), 0, math.sin(wobbleAngle)) * wobbleSize;
 
-	while os.clock() - intensityStartedAt < configuration.intensityDuration do
-		local progress = math.clamp((os.clock() - intensityStartedAt) / configuration.intensityDuration, 0, 1);
+		tornadoCenter = configuration.spawnPoint
+			+ forward * travelled
+			+ sideDirection * (wander + lateTurn)
+			+ wobble;
 
-		updateCapturedParts();
+		local movement = tornadoCenter - lastCenter;
 
-		if os.clock() >= nextDamageTime then
-			damageNearbyStructures(progress);
-			nextDamageTime = os.clock() + configuration.damageInterval;
+		if movement.Magnitude > 0.001 then
+			travelDirection = travelDirection:Lerp(movement.Unit, 1 - math.exp(-deltaTime * 0.8)).Unit;
 		end;
 
-		task.wait(0.1);
+		lastCenter = tornadoCenter;
+		translationFactor = math.clamp(speed / configuration.movementSpeed, 0, 1);
+		currentIntensity = state.intensity * math.clamp(grounded, 0, 1);
+		currentCoreRadius = configuration.coreRadiusMin
+			+ (configuration.coreRadiusMax - configuration.coreRadiusMin) * state.width;
+		subVortexAngle += configuration.subVortexSpin * deltaTime;
+
+		setPhase(getPhaseAt(elapsed));
+		updateTornadoVisual(state);
+
+		if elapsed >= nextScanTime then
+			scanDebris();
+			nextScanTime = elapsed + configuration.debrisScanInterval;
+		end;
+
+		updateLiftedParts(deltaTime);
+
+		if elapsed >= nextDamageTime then
+			damageNearbyStructures();
+			nextDamageTime = elapsed + configuration.damageInterval;
+		end;
 	end;
-
-	if not intensityFinished then
-		intensityTween.Completed:Wait();
-	end;
-
-	intensityConnection:Disconnect();
-	tornadoIntensityConnection = nil;
-
-	if tornadoTransparencyTween == intensityTween then
-		tornadoTransparencyTween = nil;
-	end;
-
-	stopTornadoMovement();
 end;
 
 local function cleanupTornado()
 	setPhase('Tornado Dissipation');
-	releaseAllParts();
+	currentIntensity = 0;
+	translationFactor = 0;
+	DebrisService.SetWindProvider(nil);
+
+	for part in liftedParts do
+		releasePart(part);
+	end;
 
 	for part in tornadoAffectedParts do
 		if part.Parent then
@@ -648,74 +689,41 @@ local function cleanupTornado()
 		end;
 	end;
 
-	if tornadoIntensityConnection then
-		tornadoIntensityConnection:Disconnect();
-		tornadoIntensityConnection = nil;
+	if clouds and clouds.Parent and restCloudState then
+		tweenClouds(restCloudState, configuration.skyRestoreDuration);
 	end;
 
-	if tornadoTransparencyTween then
-		tornadoTransparencyTween:Cancel();
-		tornadoTransparencyTween = nil;
-	end;
+	local particleLife = 0;
 
-	stopTornadoMovement();
-
-	if tornadoPart and tornadoPart.Parent then
-		local minimumSize = Vector3.new(1, tornadoBaseSize.Y, 1);
-		local shrinkTween = tweenService:Create(
-			tornadoPart,
-			TweenInfo.new(configuration.dissipationShrinkDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-			{
-				Size = minimumSize,
-				Position = getCenterForSize(tornadoPathPosition, minimumSize),
-			}
-		);
-
-		awaitTween(shrinkTween);
-
-		playTornadoTransition(
-			getCenterForSize(tornadoPathPosition + Vector3.new(0, 100, 0), minimumSize),
-			0.99,
-			configuration.transitionDuration
-		);
-
-		if tornadoPart and tornadoPart.Parent then
-			tornadoPart:Destroy();
+	for _, entry in tornadoEmitters do
+		if entry.emitter.Parent then
+			particleLife = math.max(particleLife, entry.emitter.Lifetime.Max / math.max(entry.emitter.TimeScale, 0.1));
+			entry.emitter.Enabled = false;
 		end;
 	end;
 
-	if tornadoTransparencyTween then
-		tornadoTransparencyTween:Cancel();
-		tornadoTransparencyTween = nil;
+	particleLife = math.min(particleLife, 8);
+	task.wait(particleLife);
+
+	if tornadoPart then
+		tornadoPart:Destroy();
+		tornadoPart = nil;
 	end;
 
-	if tornadoTransparencyConnection then
-		tornadoTransparencyConnection:Disconnect();
-		tornadoTransparencyConnection = nil;
+	if clouds and clouds.Parent and restCloudState then
+		task.wait(math.max(configuration.skyRestoreDuration - particleLife, 0));
+		clouds.Enabled = restCloudState.Enabled;
 	end;
 
-	if tornadoTransparencyValue then
-		tornadoTransparencyValue:Destroy();
-		tornadoTransparencyValue = nil;
-	end;
-
-	tornadoPart = nil;
 	tornadoBaseSize = nil;
 	table.clear(tornadoEmitters);
-	table.clear(capturedParts);
+	table.clear(liftedParts);
+	liftedCount = 0;
 	table.clear(captureCooldowns);
 	table.clear(tornadoAffectedParts);
 	table.clear(destructionTargets);
 	tornadoCenter = configuration.spawnPoint;
-	tornadoPathPosition = configuration.spawnPoint;
-	tornadoDirection = Vector3.xAxis;
-
-	if clouds and clouds.Parent and restCloudState then
-		local cloudTween = tweenClouds(restCloudState, configuration.skyRestoreDuration);
-
-		awaitTween(cloudTween);
-		clouds.Enabled = restCloudState.Enabled;
-	end;
+	travelDirection = Vector3.xAxis;
 end;
 
 function TornadoSimulation.Start()
@@ -759,6 +767,20 @@ end;
 
 function TornadoSimulation.IsRunning()
 	return running;
+end;
+
+function TornadoSimulation.GetWindVelocity(position)
+	return getDebrisVelocity(position);
+end;
+
+function TornadoSimulation.GetWindspeed()
+	if currentIntensity <= 0 then
+		return 0, 0;
+	end;
+
+	local mph = currentIntensity * configuration.peakWindMph + translationFactor * configuration.translationWindMph;
+
+	return mph * 1.60934, mph;
 end;
 
 TornadoSimulation.configuration = configuration;
