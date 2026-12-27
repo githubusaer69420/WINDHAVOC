@@ -20,6 +20,8 @@ local configuration = {
 	spawnFolderName = 'NPCSpawns',
 	residentFolderName = 'Residents',
 	stopPartName = 'NPCSTOP',
+	crossingStopPartName = 'NPCSTOP2',
+	crossingChanceDenominator = 5,
 	hatsFolderName = 'Hats',
 	npcCollisionGroup = 'NPCs',
 	npcScale = 1.1,
@@ -228,6 +230,8 @@ local shelters = {};
 local doorControllers = {};
 local activeMap = nil;
 local hookDebrisDamage = nil;
+local crossingStopWarningShown = false;
+local crossingRouteWarningShown = false;
 
 local sharedRaycastParams = RaycastParams.new();
 sharedRaycastParams.FilterType = Enum.RaycastFilterType.Exclude;
@@ -1551,14 +1555,95 @@ local function getAxisPoint(resident, target, y)
 	return Vector3.new(point.X, y, point.Z);
 end;
 
+local walkAxisAlignedTo;
+
 local function walkToDoorFront(resident, humanoid, rootPart, frontPosition)
+	if resident.crossing or resident.followingGuardian and resident.followingGuardian.crossing then
+		return walkAxisAlignedTo(humanoid, rootPart, frontPosition);
+	end;
+
 	walkDirect(humanoid, rootPart, getAxisPoint(resident, frontPosition, rootPart.Position.Y));
 	walkDirect(humanoid, rootPart, frontPosition);
+
+	return true;
+end;
+
+local function walkAxisSegment(humanoid, rootPart, target)
+	local targetPoint = Vector3.new(target.X, rootPart.Position.Y, target.Z);
+	local deltaX = math.abs(targetPoint.X - rootPart.Position.X);
+	local deltaZ = math.abs(targetPoint.Z - rootPart.Position.Z);
+
+	if deltaX > configuration.arriveDistance and deltaZ > configuration.arriveDistance then
+		return false;
+	end;
+
+	local elapsed = 0;
+	local stuckTime = 0;
+	local lastPosition = rootPart.Position;
+	local timeout = math.max(
+		configuration.moveTimeout,
+		flatDistance(rootPart.Position, targetPoint) / math.max(humanoid.WalkSpeed, 1) * 2
+	);
+
+	while isWalkerAlive(humanoid, rootPart) and elapsed < timeout and stuckTime < configuration.stuckTimeout do
+		if pausedHumanoids[humanoid] then
+			humanoid:MoveTo(rootPart.Position);
+
+			while pausedHumanoids[humanoid] and isWalkerAlive(humanoid, rootPart) do
+				task.wait(0.1);
+			end;
+
+			lastPosition = rootPart.Position;
+
+			continue;
+		end;
+
+		if flatDistance(rootPart.Position, targetPoint) <= configuration.arriveDistance then
+			return true;
+		end;
+
+		if ResidentDanger.IsInDanger(rootPart.Position) or ResidentDanger.IsBlocked(rootPart.Position, targetPoint) then
+			humanoid:MoveTo(rootPart.Position);
+
+			return false;
+		end;
+
+		clampUpwardVelocity(rootPart);
+		humanoid:MoveTo(targetPoint);
+
+		local deltaTime = task.wait(configuration.steerInterval);
+		elapsed += deltaTime;
+
+		if flatDistance(rootPart.Position, lastPosition) < configuration.stuckDistance then
+			stuckTime += deltaTime;
+		else
+			stuckTime = 0;
+			lastPosition = rootPart.Position;
+		end;
+	end;
+
+	humanoid:MoveTo(rootPart.Position);
+
+	return flatDistance(rootPart.Position, targetPoint) <= configuration.arriveDistance;
+end;
+
+walkAxisAlignedTo = function(humanoid, rootPart, target)
+	local corner = Vector3.new(rootPart.Position.X, rootPart.Position.Y, target.Z);
+	local targetPoint = Vector3.new(target.X, rootPart.Position.Y, target.Z);
+
+	return walkAxisSegment(humanoid, rootPart, corner)
+		and walkAxisSegment(humanoid, rootPart, targetPoint);
 end;
 
 local function walkBackToStop(resident, humanoid, rootPart, frontPosition)
+	if resident.crossing then
+		return walkAxisAlignedTo(humanoid, rootPart, resident.stopPosition);
+	end;
+
 	walkDirect(humanoid, rootPart, getAxisPoint(resident, frontPosition, rootPart.Position.Y));
 	walkDirect(humanoid, rootPart, resident.stopPosition);
+
+	return true;
 end;
 
 local function waitForPassage(controller)
@@ -1617,7 +1702,14 @@ local function queueForEntry(resident, humanoid, rootPart, destination, controll
 
 	local outward = flatten(destination.frontPosition - destination.insidePosition).Unit;
 
-	walkDirect(humanoid, rootPart, destination.frontPosition + outward * slot * configuration.queueSpacing);
+	local queuePosition = destination.frontPosition + outward * slot * configuration.queueSpacing;
+
+	if resident.crossing or resident.followingGuardian and resident.followingGuardian.crossing then
+		walkAxisAlignedTo(humanoid, rootPart, queuePosition);
+	else
+		walkDirect(humanoid, rootPart, queuePosition);
+	end;
+
 	waitForPassage(controller);
 
 	controller.queue[slot] = nil;
@@ -1643,9 +1735,27 @@ local function visitDestination(resident, destination)
 
 	resident.hold = hold;
 
-	walkDirect(humanoid, rootPart, getAxisPoint(resident, destination.frontPosition, rootPart.Position.Y));
+	if resident.crossing then
+		if not walkAxisAlignedTo(humanoid, rootPart, destination.frontPosition) then
+			clearDoorHold(resident);
+
+			return false;
+		end;
+	else
+		walkDirect(humanoid, rootPart, getAxisPoint(resident, destination.frontPosition, rootPart.Position.Y));
+	end;
+
 	queueForEntry(resident, humanoid, rootPart, destination, controller);
-	walkDirect(humanoid, rootPart, destination.frontPosition);
+
+	if resident.crossing then
+		if not walkAxisAlignedTo(humanoid, rootPart, destination.frontPosition) then
+			clearDoorHold(resident);
+
+			return false;
+		end;
+	else
+		walkDirect(humanoid, rootPart, destination.frontPosition);
+	end;
 
 	hold.open = true;
 	controller.open(configuration.doorEnterSwing);
@@ -1690,6 +1800,8 @@ local function visitDestination(resident, destination)
 	walkBackToStop(resident, humanoid, rootPart, destination.spots.doorway);
 
 	resident.hold = nil;
+
+	return true;
 end;
 
 local function goHome(resident)
@@ -1700,7 +1812,9 @@ local function goHome(resident)
 	if humanoid then
 		local controller = resident.home.controller;
 
-		walkToDoorFront(resident, humanoid, rootPart, resident.frontPosition);
+		if not walkToDoorFront(resident, humanoid, rootPart, resident.frontPosition) then
+			return false;
+		end;
 
 		openDoorFor(resident, controller, configuration.doorEnterSwing);
 		walkDirect(humanoid, rootPart, resident.spawnPart.Position);
@@ -1752,7 +1866,13 @@ local function moveToShelter(resident, target)
 
 	local controller = target.controller;
 
-	walkDirect(humanoid, rootPart, target.frontPosition);
+	if resident.followingGuardian and resident.followingGuardian.crossing then
+		if not walkAxisAlignedTo(humanoid, rootPart, target.frontPosition) then
+			return false;
+		end;
+	else
+		walkDirect(humanoid, rootPart, target.frontPosition);
+	end;
 
 	openDoorFor(resident, controller, configuration.doorEnterSwing);
 	walkDirect(humanoid, rootPart, target.insidePosition);
@@ -1764,6 +1884,8 @@ local function moveToShelter(resident, target)
 	closeDoorFor(resident, controller);
 
 	setDestination(resident, nil);
+
+	return true;
 end;
 local function runOuting(resident)
 	while true do
@@ -1771,7 +1893,7 @@ local function runOuting(resident)
 
 		if #options == 0 then break end;
 
-		visitDestination(resident, options[random:NextInteger(1, #options)]);
+		if not visitDestination(resident, options[random:NextInteger(1, #options)]) then break end;
 
 		local anotherDestinationChance = resident.isChild and resident.childMode == 'independent'
 			and configuration.independentChildDestinationChance
@@ -1822,31 +1944,55 @@ local function stayWithGuardians(resident)
 
 		if not humanoid or not rootPart then return end;
 
+		local guardian = nil;
 		local guardianRoot = nil;
+		local guardianPriority = -1;
 		local nearestDistance = math.huge;
 
-		for _, guardian in getLivingGuardians(resident) do
-			if guardian.shelter ~= resident.shelter then continue end;
-
-			local model = guardian.model;
+		for _, candidateGuardian in getLivingGuardians(resident) do
+			local model = candidateGuardian.model;
 			local candidate = model and model.Parent and model:FindFirstChild('HumanoidRootPart');
 
 			if not candidate then continue end;
 
 			local distance = flatDistance(rootPart.Position, candidate.Position);
+			local priority = (candidateGuardian.crossing or candidateGuardian.outside or candidateGuardian.shelter ~= candidateGuardian.home) and 1 or 0;
 
-			if distance < nearestDistance then
+			if priority > guardianPriority or priority == guardianPriority and distance < nearestDistance then
+				guardian = candidateGuardian;
 				guardianRoot = candidate;
+				guardianPriority = priority;
 				nearestDistance = distance;
 			end;
 		end;
+
+		resident.followingGuardian = guardian;
+
+		if guardian and guardian.shelter ~= resident.shelter then
+			if guardian.shelter then
+				moveToShelter(resident, guardian.shelter);
+			elseif resident.shelter then
+				exitShelter(resident);
+			end;
+
+			humanoid, rootPart = getParts(resident);
+			guardianRoot = guardian.model and guardian.model.Parent and guardian.model:FindFirstChild('HumanoidRootPart');
+		end;
+
+		if not humanoid or not rootPart then return end;
+
+		nearestDistance = guardianRoot and flatDistance(rootPart.Position, guardianRoot.Position) or math.huge;
 
 		if guardianRoot and nearestDistance > configuration.dependentFollowDistance then
 			local offset = flatten(rootPart.Position - guardianRoot.Position);
 			local direction = offset.Magnitude > 0.05 and offset.Unit or Vector3.new(1, 0, 0);
 			local target = guardianRoot.Position + direction * configuration.dependentFollowDistance * 0.65;
 
-			walkDirect(humanoid, rootPart, target);
+			if guardian.crossing then
+				walkAxisAlignedTo(humanoid, rootPart, target);
+			else
+				walkDirect(humanoid, rootPart, target);
+			end;
 		end;
 
 		task.wait(configuration.dependentFollowInterval);
@@ -1860,16 +2006,6 @@ local function runRoutine(resident)
 		stayWithGuardians(resident);
 
 		if resident.dead or resident.childMode == 'dependent' then return end;
-	end;
-
-	if hasDependentChildren(resident) then
-		local houseFloorY = resident.home.floorY;
-
-		while not resident.dead and hasDependentChildren(resident) do
-			spawnNpc(resident);
-			roamInStructureFor(resident, resident.structure, houseFloorY, 5, resident.spawnPart.Position);
-			task.wait();
-		end;
 	end;
 
 	local houseFloorY = resident.home.floorY;
@@ -1899,11 +2035,55 @@ local function runRoutine(resident)
 
 		spawnNpc(resident);
 
+		local crossingStop = nil;
+
+		if not resident.isChild and random:NextInteger(1, configuration.crossingChanceDenominator) == 1 then
+			crossingStop = workspace:FindFirstChild(configuration.crossingStopPartName);
+
+			if crossingStop and not crossingStop:IsA('BasePart') then
+				crossingStop = nil;
+			end;
+
+			if not crossingStop and not crossingStopWarningShown then
+				warn('Resident Handler: ' .. configuration.crossingStopPartName .. ' must be a BasePart in workspace; resident crossings are unavailable');
+				crossingStopWarningShown = true;
+			end;
+		end;
+
+		if hasDependentChildren(resident) and not crossingStop then
+			continue;
+		end;
+
+		resident.crossing = crossingStop ~= nil;
+
 		if not exitShelter(resident) then return end;
 
 		walkForward(resident);
 
+		if crossingStop then
+			local humanoid, rootPart = getParts(resident);
+
+			if humanoid and rootPart then
+				if not walkAxisAlignedTo(humanoid, rootPart, crossingStop.Position) then
+					resident.crossing = false;
+
+					if not crossingRouteWarningShown then
+						warn('Resident Handler: unable to reach ' .. configuration.crossingStopPartName .. ' using the axis-aligned route; crossing cancelled');
+						crossingRouteWarningShown = true;
+					end;
+
+					goHome(resident);
+
+					continue;
+				end;
+
+				resident.stopPosition = rootPart.Position;
+				resident.axisDirection = Vector3.new(1, 0, 0);
+			end;
+		end;
+
 		runOuting(resident);
+		resident.crossing = false;
 	end;
 
 	idleAtHome(resident);
