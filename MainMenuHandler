@@ -17,6 +17,7 @@ local player = players.LocalPlayer;
 local mainMenuGui = script.Parent;
 mainMenuGui.Enabled = true;
 local mainMenuFrame = mainMenuGui.MainMenu;
+local mainMenuGradient = mainMenuFrame:WaitForChild('UIGradient');
 
 local playFrame = mainMenuFrame.Play;
 local playButton = playFrame.TextButton;
@@ -136,7 +137,68 @@ local selectorConfiguration = {
 	minimumEstimatedLoadSeconds = 1.5,
 	secondsPerPreloadAsset = 0.05,
 	maximumEstimatedLoadSeconds = 12,
+	gradientFadeDelay = 2,
+	gradientFadeDuration = 0.35,
 };
+
+local originalGradientTransparency = mainMenuGradient.Transparency;
+local gradientFadeValue = Instance.new('NumberValue');
+local gradientFadeTween;
+local gradientFadeToken = 0;
+
+gradientFadeValue.Changed:Connect(function(progress)
+	local keypoints = {};
+
+	for _, keypoint in ipairs(originalGradientTransparency.Keypoints) do
+		table.insert(
+			keypoints,
+			NumberSequenceKeypoint.new(
+				keypoint.Time,
+				keypoint.Value + (1 - keypoint.Value) * progress,
+				keypoint.Envelope * (1 - progress)
+			)
+		);
+	end;
+
+	mainMenuGradient.Transparency = NumberSequence.new(keypoints);
+end);
+
+local function resetMainMenuGradient()
+	gradientFadeToken += 1;
+
+	if gradientFadeTween then
+		gradientFadeTween:Cancel();
+		gradientFadeTween = nil;
+	end;
+
+	gradientFadeValue.Value = 0;
+	mainMenuGradient.Transparency = originalGradientTransparency;
+end;
+
+local function fadeMainMenuGradientAfterDelay()
+	gradientFadeToken += 1;
+	local fadeToken = gradientFadeToken;
+
+	task.delay(selectorConfiguration.gradientFadeDelay, function()
+		if fadeToken ~= gradientFadeToken then
+			return;
+		end;
+
+		gradientFadeTween = tweenService:Create(
+			gradientFadeValue,
+			TweenInfo.new(
+				selectorConfiguration.gradientFadeDuration,
+				Enum.EasingStyle.Quad,
+				Enum.EasingDirection.Out
+			),
+			{
+				Value = 1,
+			}
+		);
+
+		gradientFadeTween:Play();
+	end);
+end;
 
 local GameData = require(replicatedStorage:WaitForChild("GameData"));
 local mapData = GameData.Maps;
@@ -755,16 +817,18 @@ local function beginLoad(map)
 
 	local estimatedLoadDuration = estimateMapLoadDuration(map);
 
+	resetMainMenuGradient();
 	loading = true;
 	generalLoadEvent:Fire(map.Name, estimatedLoadDuration);
+	fadeMainMenuGradientAfterDelay();
 
 	loadButton.Visible = false;
 	selectorReturnButton.Visible = false;
 
 	loadingName.Text = selectorConfiguration.loadingPrefix .. map.Name .. selectorConfiguration.loadingSuffix;
 	loadingName.Visible = true;
-	percentageLoad.Visible = true;
-	loadBar.Visible = true;
+	percentageLoad.Visible = false;
+	loadBar.Visible = false;
 
 	resetProgress();
 
@@ -954,6 +1018,7 @@ end;
 local function returnToMenu()
 	if isTyphoonActive() then return end;
 
+	resetMainMenuGradient();
 	cameraControlEvent:Fire(false);
 
 	closeSelector();
