@@ -55,6 +55,9 @@ local commands = {
 	['tornado'] = {
 		Kind = 'tornado',
 	},
+	['tornado spawn'] = {
+		Kind = 'tornadoSpawn',
+	},
 };
 
 local inPlay = false;
@@ -85,9 +88,13 @@ local function runCommand(command)
 	local started = false;
 
 	if command.Kind == 'tornado' then
+		if TyphoonSimulation.IsRunning() or TornadoSimulation.IsRunning() then return end;
+
+		started = TornadoSimulation.BeginPlacement();
+	elseif command.Kind == 'tornadoSpawn' then
 		if TyphoonSimulation.IsRunning() then return end;
 
-		started = TornadoSimulation.Start();
+		started = TornadoSimulation.Spawn();
 	elseif command.Kind == 'decimation' then
 		started = TyphoonSimulation.Decimate(command.Options);
 	else
@@ -96,7 +103,7 @@ local function runCommand(command)
 
 	if not started then return end;
 
-	if command.Kind == 'tornado' then return end;
+	if command.Kind == 'tornado' or command.Kind == 'tornadoSpawn' then return end;
 
 	player:SetAttribute(configuration.strongestStormAttribute, configuration.strongestStormValue);
 	player:SetAttribute('TyphoonActive', true);
@@ -108,6 +115,7 @@ end);
 
 returnToMenuEvent.Event:Connect(function()
 	inPlay = false;
+	TornadoSimulation.CancelPlacement();
 end);
 
 player.Chatted:Connect(function(message)

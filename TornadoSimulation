@@ -96,6 +96,7 @@ local configuration = {
 	throwHeight = 75,
 	debrisResponse = 2.8,
 	captureCooldown = 3,
+	spawnMarkerDiameter = 16,
 };
 
 local running = false;
@@ -106,6 +107,10 @@ local activeCloudTween = nil;
 local tornadoPart = nil;
 local tornadoBaseSize = nil;
 local tornadoBaseRotation = CFrame.identity;
+local spawnMarker = nil;
+local spawnFollowConnection = nil;
+local selectingSpawn = false;
+local selectedSpawnPoint = configuration.spawnPoint;
 local tornadoEmitters = {};
 local liftedParts = {};
 local liftedCount = 0;
@@ -512,7 +517,7 @@ local function createTornado()
 	tornadoPart.CanCollide = false;
 	tornadoPart.CanTouch = false;
 	tornadoPart.CanQuery = false;
-	tornadoPart.Position = configuration.spawnPoint + Vector3.new(0, configuration.descendHeight, 0);
+	tornadoPart.Position = selectedSpawnPoint + Vector3.new(0, configuration.descendHeight, 0);
 	table.clear(tornadoEmitters);
 
 	for _, descendant in tornadoPart:GetDescendants() do
@@ -615,8 +620,8 @@ local function prepareDestructionTargets()
 		return;
 	end;
 
-	local leftDistance = math.abs(configuration.spawnPoint.X - minX);
-	local rightDistance = math.abs(maxX - configuration.spawnPoint.X);
+	local leftDistance = math.abs(selectedSpawnPoint.X - minX);
+	local rightDistance = math.abs(maxX - selectedSpawnPoint.X);
 
 	travelDirection = leftDistance > rightDistance and -Vector3.xAxis or Vector3.xAxis;
 end;
@@ -793,8 +798,8 @@ local function runTornado()
 	local travelled = 0;
 	local nextDamageTime = 0;
 	local nextScanTime = 0;
-	local lastCenter = configuration.spawnPoint;
-	local pathOrigin = configuration.spawnPoint;
+	local lastCenter = selectedSpawnPoint;
+	local pathOrigin = selectedSpawnPoint;
 	local borderOverlapParams, borderCastParams, nonQueryableBorderParts = getBorderQueries();
 
 	while elapsed < duration do
@@ -955,12 +960,102 @@ local function cleanupTornado()
 	table.clear(tornadoAffectedParts);
 	table.clear(destructionTargets);
 	tornadoCenter = configuration.spawnPoint;
+	selectedSpawnPoint = configuration.spawnPoint;
 	travelDirection = Vector3.xAxis;
 end;
 
-function TornadoSimulation.Start()
+local function stopSpawnSelection()
+	selectingSpawn = false;
+
+	if spawnFollowConnection then
+		spawnFollowConnection:Disconnect();
+		spawnFollowConnection = nil;
+	end;
+
+	if spawnMarker then
+		spawnMarker:Destroy();
+		spawnMarker = nil;
+	end;
+end;
+
+function TornadoSimulation.BeginPlacement()
+	if running or selectingSpawn or (player and player:GetAttribute('TyphoonActive') == true) then
+		return false;
+	end;
+
+	local cameraPart = workspace:FindFirstChild('CameraPart');
+
+	spawnMarker = Instance.new('Part');
+	spawnMarker.Name = 'TornadoSpawnMarker';
+	spawnMarker.Shape = Enum.PartType.Cylinder;
+	spawnMarker.Size = Vector3.new(0.25, configuration.spawnMarkerDiameter, configuration.spawnMarkerDiameter);
+	spawnMarker.Material = Enum.Material.Neon;
+	spawnMarker.Color = Color3.fromRGB(255, 0, 0);
+	spawnMarker.Transparency = 0.15;
+	spawnMarker.Anchored = true;
+	spawnMarker.CanCollide = false;
+	spawnMarker.CanTouch = false;
+	spawnMarker.CanQuery = false;
+	spawnMarker.CFrame = CFrame.new(configuration.spawnPoint) * CFrame.Angles(0, 0, math.pi / 2);
+	spawnMarker.Parent = workspace;
+	selectedSpawnPoint = configuration.spawnPoint;
+	selectingSpawn = true;
+
+	spawnFollowConnection = runService.Heartbeat:Connect(function()
+		if not selectingSpawn or not spawnMarker or not spawnMarker.Parent then return end;
+
+		if not cameraPart or not cameraPart.Parent then
+			cameraPart = workspace:FindFirstChild('CameraPart');
+		end;
+
+		if not cameraPart then return end;
+
+		selectedSpawnPoint = Vector3.new(
+			cameraPart.Position.X,
+			configuration.spawnPoint.Y,
+			configuration.spawnPoint.Z
+		);
+		spawnMarker.Position = selectedSpawnPoint;
+	end);
+
+	return true;
+end;
+
+function TornadoSimulation.Spawn()
+	if not selectingSpawn or running or (player and player:GetAttribute('TyphoonActive') == true) then
+		return false;
+	end;
+
+	local spawnPoint = selectedSpawnPoint;
+
+	stopSpawnSelection();
+
+	return TornadoSimulation.Start(spawnPoint);
+end;
+
+function TornadoSimulation.CancelPlacement()
+	if not selectingSpawn then return false end;
+
+	stopSpawnSelection();
+	selectedSpawnPoint = configuration.spawnPoint;
+
+	return true;
+end;
+
+function TornadoSimulation.Start(spawnPoint)
 	if running or (player and player:GetAttribute('TyphoonActive') == true) then return false end;
 
+	if selectingSpawn then
+		stopSpawnSelection();
+	end;
+
+	if typeof(spawnPoint) == 'Vector3' then
+		selectedSpawnPoint = spawnPoint;
+	else
+		selectedSpawnPoint = configuration.spawnPoint;
+	end;
+
+	tornadoCenter = selectedSpawnPoint;
 	running = true;
 	setPhase('Tornado Disturbance Developing');
 
@@ -1003,6 +1098,10 @@ end;
 
 function TornadoSimulation.IsRunning()
 	return running;
+end;
+
+function TornadoSimulation.IsSelectingSpawn()
+	return selectingSpawn;
 end;
 
 function TornadoSimulation.GetWindVelocity(position)
