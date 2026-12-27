@@ -11,10 +11,10 @@ local player = players.LocalPlayer;
 
 local configuration = {
 	spawnPoint = Vector3.new(109.55, 27.45, 49.65),
-	intensityDuration = 90,
+	intensityDuration = 120,
 	transitionDuration = 10,
 	dissipationShrinkDuration = 8,
-	maximumSizeScale = 5,
+	maximumSizeScale = 50,
 	startDelay = 15,
 	cloudLeadTime = 10,
 	skyDarkenDuration = 15,
@@ -28,11 +28,12 @@ local configuration = {
 	captureRadius = 75,
 	captureHeight = 90,
 	maxCapturedParts = 64,
-	damageRadius = 100,
-	damageInterval = 0.5,
-	maxDamageAttemptsPerTick = 30,
-	maxDestroyedPartsPerTick = 4,
-	baseDamage = 7,
+	damageRadius = 140,
+	damageInterval = 0.35,
+	maxDamageAttemptsPerTick = 40,
+	maxDestroyedPartsPerTick = 8,
+	baseDamage = 18,
+	maximumIntensityDamageScale = 3,
 	movementSpeed = 4,
 	movementSpeedVariation = 0.2,
 	movementSpeedNoiseScale = 0.08,
@@ -508,7 +509,7 @@ local function damageNearbyStructures(intensity)
 		if distance > configuration.damageRadius then continue end;
 
 		local proximity = 1 - distance / configuration.damageRadius;
-		local intensityScale = 0.25 + intensity * 1.75;
+		local intensityScale = 0.25 + intensity * (configuration.maximumIntensityDamageScale - 0.25);
 		local damageScale = intensityScale * (0.25 + proximity * 0.75);
 		local startIndex = math.random(1, #structure.Entries);
 
