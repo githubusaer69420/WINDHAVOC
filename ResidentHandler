@@ -115,6 +115,8 @@ local configuration = {
 	severeMinSpeed = 28,
 	severeMinMomentum = 150,
 	severeDebrisTypes = {Walls = true, Roof = true, Doors = true, Windows = true, Decorations = true},
+	fallDamageStartSpeed = 60,
+	fallDamageLethalSpeed = 120,
 	knockdownDuration = NumberRange.new(2.5, 4),
 	knockbackSpeed = 18,
 	hitImmunity = 1.5,
@@ -2651,6 +2653,63 @@ local function killResident(resident, reason)
 	ragdollResident(resident)
 end
 
+local function applyFallDamage(resident, impactSpeed)
+	if resident.dead or impactSpeed <= configuration.fallDamageStartSpeed then return end;
+
+	local model = resident.model;
+	local humanoid = model and model:FindFirstChildOfClass('Humanoid');
+
+	if not humanoid or humanoid.Health <= 0 then return end;
+
+	local damageFraction = math.clamp(
+		(impactSpeed - configuration.fallDamageStartSpeed)
+			/ (configuration.fallDamageLethalSpeed - configuration.fallDamageStartSpeed),
+		0,
+		1
+	);
+	local damage = humanoid.MaxHealth * damageFraction;
+
+	if damage >= humanoid.Health then
+		killResident(resident, 'fall damage');
+
+		return;
+	end;
+
+	humanoid.Health -= damage;
+end
+
+local function updateFallSpeed(resident, humanoid, rootPart)
+	local state = humanoid:GetState();
+	local isAirborne = state == Enum.HumanoidStateType.Freefall
+		or state == Enum.HumanoidStateType.FallingDown
+		or state == Enum.HumanoidStateType.Ragdoll
+		or state == Enum.HumanoidStateType.Physics
+		or state == Enum.HumanoidStateType.PlatformStanding;
+
+	if isAirborne then
+		resident.fallSpeed = math.max(resident.fallSpeed or 0, -rootPart.AssemblyLinearVelocity.Y);
+	end;
+end
+
+local function applyFallDamageOnGroundContact(resident, bodyPart, hit)
+	if not hit.Anchored or (resident.fallSpeed or 0) <= configuration.fallDamageStartSpeed then return end;
+
+	local params = RaycastParams.new();
+
+	params.FilterType = Enum.RaycastFilterType.Exclude;
+	params.RespectCanCollide = true;
+	params.FilterDescendantsInstances = {resident.model};
+
+	local ground = workspace:Raycast(bodyPart.Position, Vector3.new(0, -4, 0), params);
+
+	if not ground or ground.Normal.Y < 0.5 then return end;
+
+	local impactSpeed = resident.fallSpeed;
+
+	resident.fallSpeed = 0;
+	applyFallDamage(resident, impactSpeed);
+end
+
 
 local function playSound(category, position)
 	return SoundModule.PlaySoundAtPosition(category, position, configuration.soundGroupName);
@@ -3164,6 +3223,7 @@ hookDebrisDamage = function(resident)
 
 	initializeDamageTracking(resident)
 
+	resident.fallSpeed = 0;
 	resident.recentHits = setmetatable({}, {__mode = 'k'});
 	resident.stuckShards = 0;
 	resident.broken = {};
@@ -3176,9 +3236,36 @@ hookDebrisDamage = function(resident)
 	resident.torsoBleed = false;
 	resident.screamSound = nil;
 
+	local humanoid = model:FindFirstChildOfClass('Humanoid');
+
+	if humanoid then
+		humanoid.StateChanged:Connect(function(_, newState)
+			if newState == Enum.HumanoidStateType.Landed then
+				local impactSpeed = resident.fallSpeed or 0;
+
+				resident.fallSpeed = 0;
+				applyFallDamage(resident, impactSpeed);
+			elseif newState == Enum.HumanoidStateType.Freefall then
+				resident.fallSpeed = 0;
+			elseif newState ~= Enum.HumanoidStateType.FallingDown
+				and newState ~= Enum.HumanoidStateType.Ragdoll
+				and newState ~= Enum.HumanoidStateType.Physics
+				and newState ~= Enum.HumanoidStateType.PlatformStanding then
+				resident.fallSpeed = 0;
+			end;
+		end);
+	end;
+
 	local function onTouched(bodyPart, hit)
 		if resident.dead or resident.electrocuting or resident.model ~= model then return end;
-		if not hit.Parent or not hit:IsA('BasePart') or hit.Anchored or hit:IsDescendantOf(model) then return end;
+		if not hit.Parent or not hit:IsA('BasePart') or hit:IsDescendantOf(model) then return end;
+
+		if hit.Anchored then
+			applyFallDamageOnGroundContact(resident, bodyPart, hit);
+
+			return;
+		end;
+
 		if hit:GetAttribute('Stuck') then return end;
 
 		-- fallen / loose powerline
@@ -3211,7 +3298,10 @@ hookDebrisDamage = function(resident)
 
 		if not configuration.severeDebrisTypes[debrisType] then return end;
 		if speed < configuration.severeMinSpeed then return end;
-		if hit.AssemblyMass * speed < configuration.severeMinMomentum then return end;
+		if hit.AssemblyMass * speed < configuration.severeMinMomentum
+			and hit:GetAttribute('TornadoLifted') ~= true then
+			return;
+		end;
 
 		resident.recentHits[hit] = now;
 
@@ -3546,9 +3636,19 @@ local function pushLivingResident(resident, deltaTime)
 end;
 
 local function applyWind(deltaTime)
-	if not TyphoonSimulation.IsRunning() then return end;
+	local stormRunning = TyphoonSimulation.IsRunning();
 
 	for _, resident in residents do
+		local model = resident.model;
+		local humanoid = model and model:FindFirstChildOfClass('Humanoid');
+		local rootPart = model and model:FindFirstChild('HumanoidRootPart');
+
+		if humanoid and rootPart then
+			updateFallSpeed(resident, humanoid, rootPart);
+		end;
+
+		if not stormRunning then continue end;
+
 		if resident.dead then
 			pushDeadResident(resident, deltaTime);
 		elseif resident.outside or (resident.shelter and resident.shelter.breached) then
