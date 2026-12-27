@@ -2,6 +2,7 @@ local TornadoSimulation = {};
 
 local replicatedStorage = game:GetService('ReplicatedStorage');
 local players = game:GetService('Players');
+local runService = game:GetService('RunService');
 local tweenService = game:GetService('TweenService');
 
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
@@ -28,7 +29,11 @@ local configuration = {
 	maxDamageAttemptsPerTick = 30,
 	maxDestroyedPartsPerTick = 4,
 	baseDamage = 7,
-	minimumTravelDistance = 250,
+	movementSpeed = 4,
+	movementSpeedVariation = 0.2,
+	movementSpeedNoiseScale = 0.08,
+	movementWanderAmplitude = 35,
+	movementWanderWavelength = 240,
 	orbitDuration = 4,
 	orbitRadiusMin = 6,
 	orbitRadiusMax = 22,
@@ -52,7 +57,6 @@ local clouds = nil;
 local restCloudState = nil;
 local activeCloudTween = nil;
 local tornadoPart = nil;
-local tornadoMovementTween = nil;
 local tornadoMovementConnection = nil;
 local tornadoTransparencyValue = nil;
 local tornadoTransparencyConnection = nil;
@@ -64,7 +68,7 @@ local captureCooldowns = setmetatable({}, {__mode = 'k'});
 local tornadoAffectedParts = setmetatable({}, {__mode = 'k'});
 local destructionTargets = {};
 local tornadoCenter = configuration.spawnPoint;
-local tornadoDestination = configuration.spawnPoint;
+local tornadoDirection = Vector3.xAxis;
 
 local function awaitTween(tween, duringTween)
 	local completedEvent = Instance.new('BindableEvent');
@@ -171,11 +175,6 @@ local function stopTornadoMovement()
 	if tornadoMovementConnection then
 		tornadoMovementConnection:Disconnect();
 		tornadoMovementConnection = nil;
-	end;
-
-	if tornadoMovementTween then
-		tornadoMovementTween:Cancel();
-		tornadoMovementTween = nil;
 	end;
 end;
 
@@ -300,7 +299,7 @@ local function prepareDestructionTargets()
 		warn('TornadoSimulation: current map model was not found; tornado will move without damaging structures');
 
 		tornadoCenter = configuration.spawnPoint;
-		tornadoDestination = configuration.spawnPoint + Vector3.new(configuration.minimumTravelDistance, 0, 0);
+		tornadoDirection = Vector3.xAxis;
 
 		return;
 	end;
@@ -343,7 +342,7 @@ local function prepareDestructionTargets()
 		warn('TornadoSimulation: no destructible structures found; tornado will move without damaging structures');
 
 		tornadoCenter = configuration.spawnPoint;
-		tornadoDestination = configuration.spawnPoint + Vector3.new(configuration.minimumTravelDistance, 0, 0);
+		tornadoDirection = Vector3.xAxis;
 
 		return;
 	end;
@@ -351,14 +350,9 @@ local function prepareDestructionTargets()
 	local leftDistance = math.abs(configuration.spawnPoint.X - minX);
 	local rightDistance = math.abs(maxX - configuration.spawnPoint.X);
 	local direction = leftDistance > rightDistance and -1 or 1;
-	local destinationX = direction < 0 and minX or maxX;
-
-	if math.abs(destinationX - configuration.spawnPoint.X) < configuration.minimumTravelDistance then
-		destinationX = configuration.spawnPoint.X + direction * configuration.minimumTravelDistance;
-	end;
 
 	tornadoCenter = configuration.spawnPoint;
-	tornadoDestination = Vector3.new(destinationX, configuration.spawnPoint.Y, configuration.spawnPoint.Z);
+	tornadoDirection = Vector3.new(direction, 0, 0);
 end;
 
 local function releasePart(part, track, launch)
@@ -550,23 +544,43 @@ local function runTornado()
 	tornadoIntensityConnection = intensityConnection;
 	local intensityStartedAt = os.clock();
 	local nextDamageTime = intensityStartedAt;
+	local movementElapsed = 0;
+	local movementDistance = 0;
+	local movementSeed = math.random(1, 10000);
+	local initialWander = math.noise(0, movementSeed, 10);
 
 	tornadoTransparencyTween = intensityTween;
-	tornadoMovementTween = tweenService:Create(
-		tornadoPart,
-		TweenInfo.new(configuration.intensityDuration, Enum.EasingStyle.Linear),
-		{Position = tornadoDestination}
-	);
-	local movementFinished = false;
-	tornadoMovementConnection = tornadoMovementTween.Completed:Connect(function()
-		movementFinished = true;
+	tornadoMovementConnection = runService.Heartbeat:Connect(function(deltaTime)
+		movementElapsed += deltaTime;
+
+		local speedVariation = math.noise(
+			movementElapsed * configuration.movementSpeedNoiseScale,
+			movementSeed,
+			0
+		) * math.clamp(configuration.movementSpeedVariation, 0, 1);
+		local speedMultiplier = math.max(0.1, 1 + speedVariation);
+
+		movementDistance += math.max(configuration.movementSpeed, 0) * speedMultiplier * deltaTime;
+
+		local wander = (math.noise(
+			movementDistance / math.max(configuration.movementWanderWavelength, 1),
+			movementSeed,
+			10
+		) - initialWander) * configuration.movementWanderAmplitude * 0.5;
+		local sideDirection = Vector3.new(-tornadoDirection.Z, 0, tornadoDirection.X);
+
+		tornadoCenter = configuration.spawnPoint
+			+ tornadoDirection * movementDistance
+			+ sideDirection * wander;
+
+		if tornadoPart and tornadoPart.Parent then
+			tornadoPart.Position = tornadoCenter;
+		end;
 	end);
 	intensityTween:Play();
-	tornadoMovementTween:Play();
 
 	while os.clock() - intensityStartedAt < configuration.intensityDuration do
 		local progress = math.clamp((os.clock() - intensityStartedAt) / configuration.intensityDuration, 0, 1);
-		tornadoCenter = tornadoPart.Position;
 
 		updateCapturedParts();
 
@@ -587,10 +601,6 @@ local function runTornado()
 
 	if tornadoTransparencyTween == intensityTween then
 		tornadoTransparencyTween = nil;
-	end;
-
-	if tornadoMovementTween and not movementFinished then
-		tornadoMovementTween.Completed:Wait();
 	end;
 
 	stopTornadoMovement();
@@ -651,7 +661,7 @@ local function cleanupTornado()
 	table.clear(tornadoAffectedParts);
 	table.clear(destructionTargets);
 	tornadoCenter = configuration.spawnPoint;
-	tornadoDestination = configuration.spawnPoint;
+	tornadoDirection = Vector3.xAxis;
 
 	if clouds and clouds.Parent and restCloudState then
 		local cloudTween = tweenClouds(restCloudState, configuration.skyRestoreDuration);
@@ -692,5 +702,7 @@ function TornadoSimulation.Start()
 
 	return true;
 end;
+
+TornadoSimulation.configuration = configuration;
 
 return TornadoSimulation;
