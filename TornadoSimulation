@@ -275,38 +275,134 @@ local function getBorderQueries()
 	end;
 
 	local overlapParams = OverlapParams.new();
+	local nonQueryableBorderParts = {};
 
 	overlapParams.FilterType = Enum.RaycastFilterType.Include;
 	overlapParams.FilterDescendantsInstances = {border};
-	overlapParams.RespectCanCollide = true;
+	overlapParams.RespectCanCollide = false;
 	overlapParams.MaxParts = 1;
 
 	local castParams = RaycastParams.new();
 
 	castParams.FilterType = Enum.RaycastFilterType.Include;
 	castParams.FilterDescendantsInstances = {border};
-	castParams.RespectCanCollide = true;
+	castParams.RespectCanCollide = false;
 
-	return overlapParams, castParams;
+	local descendants = border:IsA('BasePart') and {border} or border:GetDescendants();
+
+	for _, descendant in descendants do
+		if descendant:IsA('BasePart') and not descendant.CanQuery then
+			table.insert(nonQueryableBorderParts, descendant);
+		end;
+	end;
+
+	return overlapParams, castParams, nonQueryableBorderParts;
 end;
 
-local function tornadoIntersectsBorder(position, size, rotation, overlapParams)
-	if not overlapParams then return false end;
+local function getWorldAabb(cframe, size)
+	local right = cframe.RightVector;
+	local up = cframe.UpVector;
+	local look = cframe.LookVector;
+	local halfSize = Vector3.new(
+		(math.abs(right.X) * size.X + math.abs(up.X) * size.Y + math.abs(look.X) * size.Z) / 2,
+		(math.abs(right.Y) * size.X + math.abs(up.Y) * size.Y + math.abs(look.Y) * size.Z) / 2,
+		(math.abs(right.Z) * size.X + math.abs(up.Z) * size.Y + math.abs(look.Z) * size.Z) / 2
+	);
 
-	return #workspace:GetPartBoundsInBox(CFrame.new(position) * rotation, size, overlapParams) > 0;
+	return cframe.Position - halfSize, cframe.Position + halfSize, halfSize;
 end;
 
-local function tornadoPathHitsBorder(startPosition, endPosition, size, rotation, castParams)
-	if not castParams then return false end;
+local function aabbsIntersect(minA, maxA, minB, maxB)
+	return minA.X <= maxB.X and maxA.X >= minB.X
+		and minA.Y <= maxB.Y and maxA.Y >= minB.Y
+		and minA.Z <= maxB.Z and maxA.Z >= minB.Z;
+end;
 
+local function tornadoIntersectsBorder(position, size, rotation, overlapParams, nonQueryableBorderParts)
+	local boxCFrame = CFrame.new(position) * rotation;
+
+	if overlapParams and #workspace:GetPartBoundsInBox(boxCFrame, size, overlapParams) > 0 then
+		return true;
+	end;
+
+	local tornadoMin, tornadoMax = getWorldAabb(boxCFrame, size);
+
+	for _, borderPart in nonQueryableBorderParts or {} do
+		if borderPart.Parent then
+			local borderMin, borderMax = getWorldAabb(borderPart.CFrame, borderPart.Size);
+
+			if aabbsIntersect(tornadoMin, tornadoMax, borderMin, borderMax) then
+				return true;
+			end;
+		end;
+	end;
+
+	return false;
+end;
+
+local function segmentIntersectsAabb(startPosition, endPosition, minBounds, maxBounds)
+	local direction = endPosition - startPosition;
+	local minTime = 0;
+	local maxTime = 1;
+	local startsInside = startPosition.X >= minBounds.X and startPosition.X <= maxBounds.X
+		and startPosition.Y >= minBounds.Y and startPosition.Y <= maxBounds.Y
+		and startPosition.Z >= minBounds.Z and startPosition.Z <= maxBounds.Z;
+
+	for _, axis in {'X', 'Y', 'Z'} do
+		local start = startPosition[axis];
+		local delta = direction[axis];
+
+		if math.abs(delta) < 0.000001 then
+			if start < minBounds[axis] or start > maxBounds[axis] then
+				return false;
+			end;
+		else
+			local first = (minBounds[axis] - start) / delta;
+			local second = (maxBounds[axis] - start) / delta;
+
+			if first > second then
+				first, second = second, first;
+			end;
+
+			minTime = math.max(minTime, first);
+			maxTime = math.min(maxTime, second);
+
+			if minTime > maxTime then
+				return false;
+			end;
+		end;
+	end;
+
+	return not startsInside or maxTime >= 1;
+end;
+
+local function tornadoPathHitsBorder(startPosition, endPosition, size, rotation, castParams, nonQueryableBorderParts)
 	local displacement = endPosition - startPosition;
 
 	if displacement.Magnitude < 0.001 then return false end;
 
-	return workspace:Blockcast(CFrame.new(startPosition) * rotation, size, displacement, castParams) ~= nil;
+	if castParams and workspace:Blockcast(CFrame.new(startPosition) * rotation, size, displacement, castParams) then
+		return true;
+	end;
+
+	local _, _, tornadoHalfSize = getWorldAabb(CFrame.new(startPosition) * rotation, size);
+
+	for _, borderPart in nonQueryableBorderParts or {} do
+		if borderPart.Parent then
+			local borderMin, borderMax = getWorldAabb(borderPart.CFrame, borderPart.Size);
+			local expandedMin = borderMin - tornadoHalfSize;
+			local expandedMax = borderMax + tornadoHalfSize;
+
+			if segmentIntersectsAabb(startPosition, endPosition, expandedMin, expandedMax) then
+				return true;
+			end;
+		end;
+	end;
+
+	return false;
 end;
 
-local function findSafeTornadoDirection(position, preferredDirection, size, rotation, overlapParams, castParams)
+local function findSafeTornadoDirection(position, preferredDirection, size, rotation, overlapParams, castParams, nonQueryableBorderParts)
 	local direction = flatten(preferredDirection);
 
 	if direction.Magnitude < 0.001 then
@@ -332,8 +428,15 @@ local function findSafeTornadoDirection(position, preferredDirection, size, rota
 			local candidateDirection = CFrame.fromAxisAngle(Vector3.yAxis, angle):VectorToWorldSpace(direction).Unit;
 			local candidatePosition = position + candidateDirection * distance;
 
-			if not tornadoIntersectsBorder(candidatePosition, size, rotation, overlapParams)
-				and not tornadoPathHitsBorder(position, candidatePosition, size, rotation, castParams) then
+			if not tornadoIntersectsBorder(candidatePosition, size, rotation, overlapParams, nonQueryableBorderParts)
+				and not tornadoPathHitsBorder(
+					position,
+					candidatePosition,
+					size,
+					rotation,
+					castParams,
+					nonQueryableBorderParts
+				) then
 				return candidateDirection;
 			end;
 		end;
@@ -692,7 +795,7 @@ local function runTornado()
 	local nextScanTime = 0;
 	local lastCenter = configuration.spawnPoint;
 	local pathOrigin = configuration.spawnPoint;
-	local borderOverlapParams, borderCastParams = getBorderQueries();
+	local borderOverlapParams, borderCastParams, nonQueryableBorderParts = getBorderQueries();
 
 	while elapsed < duration do
 		local deltaTime = math.min(runService.Heartbeat:Wait(), 0.1);
@@ -729,16 +832,34 @@ local function runTornado()
 		);
 		local predictedRotation = tornadoPart.CFrame.Rotation;
 
-		if tornadoIntersectsBorder(tornadoCenter, predictedSize, predictedRotation, borderOverlapParams)
-			or tornadoIntersectsBorder(proposedCenter, predictedSize, predictedRotation, borderOverlapParams)
-			or tornadoPathHitsBorder(tornadoCenter, proposedCenter, predictedSize, predictedRotation, borderCastParams) then
+		if tornadoIntersectsBorder(
+			tornadoCenter,
+			predictedSize,
+			predictedRotation,
+			borderOverlapParams,
+			nonQueryableBorderParts
+		) or tornadoIntersectsBorder(
+			proposedCenter,
+			predictedSize,
+			predictedRotation,
+			borderOverlapParams,
+			nonQueryableBorderParts
+		) or tornadoPathHitsBorder(
+			tornadoCenter,
+			proposedCenter,
+			predictedSize,
+			predictedRotation,
+			borderCastParams,
+			nonQueryableBorderParts
+		) then
 			forward = findSafeTornadoDirection(
 				tornadoCenter,
 				forward,
 				predictedSize,
 				predictedRotation,
 				borderOverlapParams,
-				borderCastParams
+				borderCastParams,
+				nonQueryableBorderParts
 			);
 			sideDirection = Vector3.new(-forward.Z, 0, forward.X);
 			travelled = speed * deltaTime;
