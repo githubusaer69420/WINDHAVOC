@@ -577,7 +577,11 @@ local function runTornado()
 		movementElapsed += deltaTime;
 		local growthProgress = math.clamp(movementElapsed / configuration.intensityDuration, 0, 1);
 		local sizeScale = 1 + growthProgress * (math.max(configuration.maximumSizeScale, 1) - 1);
-		local size = tornadoBaseSize * sizeScale;
+		local size = Vector3.new(
+			tornadoBaseSize.X * sizeScale,
+			tornadoBaseSize.Y,
+			tornadoBaseSize.Z * sizeScale
+		);
 
 		local speedVariation = math.noise(
 			movementElapsed * configuration.movementSpeedNoiseScale,
@@ -657,19 +661,20 @@ local function cleanupTornado()
 	stopTornadoMovement();
 
 	if tornadoPart and tornadoPart.Parent then
+		local minimumSize = Vector3.new(1, tornadoBaseSize.Y, 1);
 		local shrinkTween = tweenService:Create(
 			tornadoPart,
 			TweenInfo.new(configuration.dissipationShrinkDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 			{
-				Size = Vector3.one,
-				Position = getCenterForSize(tornadoPathPosition, Vector3.one),
+				Size = minimumSize,
+				Position = getCenterForSize(tornadoPathPosition, minimumSize),
 			}
 		);
 
 		awaitTween(shrinkTween);
 
 		playTornadoTransition(
-			getCenterForSize(tornadoPathPosition + Vector3.new(0, 100, 0), Vector3.one),
+			getCenterForSize(tornadoPathPosition + Vector3.new(0, 100, 0), minimumSize),
 			0.99,
 			configuration.transitionDuration
 		);
