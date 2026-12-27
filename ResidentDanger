@@ -9,7 +9,7 @@ local configuration = {
 	residentFolderName = 'Residents',
 	debrisTypeAttribute = 'DebrisType',
 	updateInterval = 0.2,
-	wireRadius = 5,
+	wireRadius = 3.5,
 	verticalRange = 6,
 	groundedHeight = 4,
 	zoneHeight = 8,
@@ -20,6 +20,7 @@ local configuration = {
 	debrisRadius = 2.5,
 	debrisMaxRadius = 5,
 	debrisLookAhead = 0.6,
+	maxDebrisHazards = 40,
 	sampleSpacing = 0.5,
 	escapeDistances = {3, 6, 9, 12},
 	escapeDirections = 16,
@@ -107,7 +108,7 @@ local function trackFolder(instance)
 	end;
 end;
 
-local function isGrounded(segment)
+local function buildGroundParams()
 	local ignoreList = {zoneFolder};
 	local residentFolder = workspace:FindFirstChild(configuration.residentFolderName);
 
@@ -125,9 +126,12 @@ local function isGrounded(segment)
 	params.RespectCanCollide = true;
 	params.FilterDescendantsInstances = ignoreList;
 
-	return workspace:Raycast(segment.Position, Vector3.new(0, -configuration.groundedHeight, 0), params) ~= nil;
+	return params;
 end;
 
+local function isGrounded(segment, params)
+	return workspace:Raycast(segment.Position, Vector3.new(0, -configuration.groundedHeight, 0), params) ~= nil;
+end;
 
 local function createZone()
 	local zone = Instance.new('Part');
@@ -135,11 +139,8 @@ local function createZone()
 	zone.Name = 'DangerZone';
 	zone.Anchored = true;
 	zone.CanCollide = false;
-
-	-- Required for reliable PathfindingModifier recognition.
 	zone.CanTouch = true;
 	zone.CanQuery = true;
-
 	zone.CastShadow = false;
 	zone.Transparency = 1;
 
@@ -151,7 +152,6 @@ local function createZone()
 
 	return zone;
 end;
-
 
 local function updateZone(segment, pointA, pointB)
 	local middle = (pointA + pointB) / 2;
@@ -177,16 +177,14 @@ local function updateZone(segment, pointA, pointB)
 	zone.Parent = zoneFolder;
 end;
 
-local function scanWires(found, zoned)
+local function scanWires(found, zoned, groundParams)
 	for folder in wireFolders do
 		if not folder:IsDescendantOf(workspace) then continue end;
 
 		for _, segment in folder:GetChildren() do
 			if not segment:IsA('BasePart') or segment.Anchored then continue end;
 
-			local half = segment.Size.X >= segment.Size.Z
-				and segment.CFrame.RightVector * segment.Size.X / 2
-				or segment.CFrame.LookVector * segment.Size.Z / 2;
+			local half = segment.CFrame.RightVector * segment.Size.X / 2;
 			local pointA = segment.Position - half;
 			local pointB = segment.Position + half;
 
@@ -196,7 +194,7 @@ local function scanWires(found, zoned)
 				Radius = configuration.wireRadius,
 			});
 
-			if segment.AssemblyLinearVelocity.Magnitude <= configuration.zoneMaxSpeed and isGrounded(segment) then
+			if segment.AssemblyLinearVelocity.Magnitude <= configuration.zoneMaxSpeed and isGrounded(segment, groundParams) then
 				zoned[segment] = true;
 				updateZone(segment, pointA, pointB);
 			end;
@@ -210,14 +208,20 @@ local function scanDebris(found)
 
 	if not debrisFolder then return end;
 
-	for _, part in debrisFolder:GetDescendants() do
+	local lowestSpeed = math.min(configuration.glassMinSpeed, configuration.debrisMinSpeed);
+	local count = 0;
+
+	for _, part in debrisFolder:GetChildren() do
 		if not part:IsA('BasePart') or part.Anchored then continue end;
+
+		local velocity = part.AssemblyLinearVelocity;
+
+		if velocity.Magnitude < lowestSpeed then continue end;
 
 		local debrisType = part:GetAttribute(configuration.debrisTypeAttribute);
 
 		if not debrisType then continue end;
 
-		local velocity = part.AssemblyLinearVelocity;
 		local minSpeed = debrisType == 'Glass' and configuration.glassMinSpeed or configuration.debrisMinSpeed;
 
 		if velocity.Magnitude < minSpeed then continue end;
@@ -229,6 +233,10 @@ local function scanDebris(found)
 			B = part.Position + velocity * configuration.debrisLookAhead,
 			Radius = math.clamp(size, configuration.debrisRadius, configuration.debrisMaxRadius),
 		});
+
+		count += 1;
+
+		if count >= configuration.maxDebrisHazards then break end;
 	end;
 end;
 
@@ -236,7 +244,10 @@ local function update()
 	local found = {};
 	local zoned = {};
 
-	scanWires(found, zoned);
+	if next(wireFolders) then
+		scanWires(found, zoned, buildGroundParams());
+	end;
+
 	scanDebris(found);
 
 	for segment, zone in zones do
