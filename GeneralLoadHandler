@@ -1,0 +1,281 @@
+local tweenService = game:GetService('TweenService');
+local replicatedStorage = game:GetService('ReplicatedStorage');
+
+local generalLoadEvent = replicatedStorage:WaitForChild('GeneralLoad');
+
+local loadingGui = script.Parent;
+local black = loadingGui:WaitForChild('Black');
+local load = loadingGui:WaitForChild('Load');
+local loadScale = load:WaitForChild('UIScale');
+local imageFrame = load:WaitForChild('ImageFrame');
+local loadBar = load:WaitForChild('LoadBar');
+local loadInfill = loadBar:WaitForChild('Infill');
+local loadProgress = load:WaitForChild('LoadProgress');
+local headingToText = load:WaitForChild('HeadingTo');
+local loadTitle = load:WaitForChild('Title');
+
+local animationConfiguration = {
+	scaleInDuration = 0.6,
+	scaleOutDuration = 0.5,
+	fadeDuration = 0.35,
+	easingStyle = Enum.EasingStyle.Quad,
+	easingDirection = Enum.EasingDirection.Out,
+};
+
+local elementsToFade = {
+	imageFrame,
+	loadBar,
+	loadProgress,
+	loadTitle,
+	headingToText,
+};
+
+local visualStates = {};
+local seenVisuals = {};
+
+local function getTransparencyProperties(object)
+	local properties = {};
+
+	if object:IsA('GuiObject') then
+		table.insert(properties, 'BackgroundTransparency');
+	end;
+
+	if object:IsA('TextLabel') or object:IsA('TextButton') or object:IsA('TextBox') then
+		table.insert(properties, 'TextTransparency');
+		table.insert(properties, 'TextStrokeTransparency');
+	end;
+
+	if object:IsA('ImageLabel') or object:IsA('ImageButton') then
+		table.insert(properties, 'ImageTransparency');
+	end;
+
+	if object:IsA('CanvasGroup') then
+		table.insert(properties, 'GroupTransparency');
+	end;
+
+	if object:IsA('UIStroke') then
+		table.insert(properties, 'Transparency');
+	end;
+
+	return properties;
+end;
+
+local function addVisualState(object)
+	if seenVisuals[object] then
+		return;
+	end;
+
+	local properties = getTransparencyProperties(object);
+
+	if #properties == 0 then
+		return;
+	end;
+
+	seenVisuals[object] = true;
+
+	local originalTransparency = {};
+
+	for _, property in ipairs(properties) do
+		originalTransparency[property] = object[property];
+	end;
+
+	table.insert(visualStates, {
+		Object = object,
+		OriginalTransparency = originalTransparency,
+	});
+end;
+
+for _, element in ipairs(elementsToFade) do
+	addVisualState(element);
+
+	for _, descendant in ipairs(element:GetDescendants()) do
+		addVisualState(descendant);
+	end;
+end;
+
+local originalInfillSize = loadInfill.Size;
+
+local activeTweens = {};
+local activeRun = 0;
+
+local function removeActiveTween(tween)
+	local index = table.find(activeTweens, tween);
+
+	if index then
+		table.remove(activeTweens, index);
+	end;
+end;
+
+local function cancelActiveTweens()
+	local tweensToCancel = activeTweens;
+	activeTweens = {};
+
+	for _, tween in ipairs(tweensToCancel) do
+		tween:Cancel();
+	end;
+end;
+
+local function tweenGroup(runId, duration, goals)
+	if runId ~= activeRun then
+		return false;
+	end;
+
+	if #goals == 0 then
+		return true;
+	end;
+
+	local completedEvent = Instance.new('BindableEvent');
+	local remaining = #goals;
+	local completedSuccessfully = true;
+
+	for _, entry in ipairs(goals) do
+		local tween = tweenService:Create(
+			entry.Object,
+			TweenInfo.new(duration, animationConfiguration.easingStyle, animationConfiguration.easingDirection),
+			entry.Goals
+		);
+
+		table.insert(activeTweens, tween);
+
+		local connection;
+
+		connection = tween.Completed:Connect(function(playbackState)
+			connection:Disconnect();
+			removeActiveTween(tween);
+
+			if playbackState ~= Enum.PlaybackState.Completed then
+				completedSuccessfully = false;
+			end;
+
+			remaining -= 1;
+
+			if remaining == 0 then
+				completedEvent:Fire();
+			end;
+		end);
+
+		tween:Play();
+	end;
+
+	if remaining > 0 then
+		completedEvent.Event:Wait();
+	end;
+
+	completedEvent:Destroy();
+
+	return completedSuccessfully and runId == activeRun;
+end;
+
+local function setElementVisibility(visible)
+	for _, element in ipairs(elementsToFade) do
+		if element:IsA('GuiObject') then
+			element.Visible = visible;
+		end;
+	end;
+end;
+
+local function setVisualTransparency(hidden)
+	for _, state in ipairs(visualStates) do
+		for property, originalValue in pairs(state.OriginalTransparency) do
+			state.Object[property] = hidden and 1 or originalValue;
+		end;
+	end;
+end;
+
+local function makeVisualGoals(hidden)
+	local goals = {};
+
+	for _, state in ipairs(visualStates) do
+		local properties = {};
+
+		for property, originalValue in pairs(state.OriginalTransparency) do
+			properties[property] = hidden and 1 or originalValue;
+		end;
+
+		table.insert(goals, {
+			Object = state.Object,
+			Goals = properties,
+		});
+	end;
+
+	return goals;
+end;
+
+local function makeScaleGoal(scale)
+	return {
+		{
+			Object = loadScale,
+			Goals = {
+				Scale = scale,
+			},
+		},
+	};
+end;
+
+local function makeInfillGoal(percentage)
+	return {
+		{
+			Object = loadInfill,
+			Goals = {
+				Size = UDim2.new(
+					percentage,
+					0,
+					originalInfillSize.Y.Scale,
+					originalInfillSize.Y.Offset
+				),
+			},
+		},
+	};
+end;
+
+setElementVisibility(false);
+setVisualTransparency(true);
+loadScale.Scale = 0;
+loadingGui.Enabled = false;
+
+generalLoadEvent.Event:Connect(function(headingTo, seconds)
+	if type(seconds) ~= 'number' or seconds < 0 or seconds ~= seconds or seconds == math.huge then
+		warn('GeneralLoad expected a finite, non-negative duration in seconds.');
+		return;
+	end;
+
+	activeRun += 1;
+	local runId = activeRun;
+
+	cancelActiveTweens();
+
+	loadingGui.Enabled = true;
+	loadScale.Scale = 0;
+	loadInfill.Size = UDim2.new(0, 0, originalInfillSize.Y.Scale, originalInfillSize.Y.Offset);
+	headingToText.Text = 'Heading To: ' .. tostring(headingTo);
+	setVisualTransparency(true);
+	setElementVisibility(false);
+
+	if not tweenGroup(runId, animationConfiguration.scaleInDuration, makeScaleGoal(21)) then
+		return;
+	end;
+
+	setElementVisibility(true);
+
+	if not tweenGroup(runId, animationConfiguration.fadeDuration, makeVisualGoals(false)) then
+		return;
+	end;
+
+	if not tweenGroup(runId, seconds, makeInfillGoal(1)) then
+		return;
+	end;
+
+	if not tweenGroup(runId, animationConfiguration.fadeDuration, makeVisualGoals(true)) then
+		return;
+	end;
+
+	setElementVisibility(false);
+
+	if not tweenGroup(runId, animationConfiguration.scaleOutDuration, makeScaleGoal(0)) then
+		return;
+	end;
+
+	if runId == activeRun then
+		loadingGui.Enabled = false;
+	end;
+end);
