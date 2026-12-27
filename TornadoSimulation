@@ -287,10 +287,11 @@ local function getBorderBounds()
 	return nil;
 end;
 
-local function clampCenterToBorder(position, borderCFrame, borderSize)
-	if not borderCFrame or not borderSize then return position end;
+local function getBorderPosition(position, borderCFrame)
+	return borderCFrame:PointToObjectSpace(position);
+end;
 
-	local localPosition = borderCFrame:PointToObjectSpace(position);
+local function getBorderLimits(borderCFrame, borderSize)
 	local localRight = borderCFrame.RightVector;
 	local localLook = borderCFrame.LookVector;
 	local tornadoRight = tornadoPart and tornadoPart.CFrame.RightVector or Vector3.xAxis;
@@ -303,15 +304,47 @@ local function clampCenterToBorder(position, borderCFrame, borderSize)
 		math.abs(tornadoRight:Dot(localLook)) * tornadoPart.Size.X / 2
 			+ math.abs(tornadoLook:Dot(localLook)) * tornadoPart.Size.Z / 2
 	) or 0;
-	local limitX = math.max(borderSize.X / 2 - footprintX, 0);
-	local limitZ = math.max(borderSize.Z / 2 - footprintZ, 0);
-	localPosition = Vector3.new(
-		math.clamp(localPosition.X, -limitX, limitX),
-		localPosition.Y,
-		math.clamp(localPosition.Z, -limitZ, limitZ)
-	);
 
-	return borderCFrame:PointToWorldSpace(localPosition);
+	return math.max(borderSize.X / 2 - footprintX, 0), math.max(borderSize.Z / 2 - footprintZ, 0);
+end;
+
+local function isBeyondBorder(position, borderCFrame, borderSize)
+	if not borderCFrame or not borderSize then return false end;
+
+	local localPosition = getBorderPosition(position, borderCFrame);
+	local limitX, limitZ = getBorderLimits(borderCFrame, borderSize);
+
+	return math.abs(localPosition.X) > limitX or math.abs(localPosition.Z) > limitZ;
+end;
+
+local function redirectAtBorder(position, direction, borderCFrame, borderSize)
+	if not borderCFrame or not borderSize then return direction end;
+
+	local localPosition = getBorderPosition(position, borderCFrame);
+	local localDirection = borderCFrame:VectorToObjectSpace(direction);
+	local limitX, limitZ = getBorderLimits(borderCFrame, borderSize);
+
+	if localPosition.X > limitX then
+		localDirection = Vector3.new(-math.abs(localDirection.X), 0, localDirection.Z);
+	elseif localPosition.X < -limitX then
+		localDirection = Vector3.new(math.abs(localDirection.X), 0, localDirection.Z);
+	end;
+
+	if localPosition.Z > limitZ then
+		localDirection = Vector3.new(localDirection.X, 0, -math.abs(localDirection.Z));
+	elseif localPosition.Z < -limitZ then
+		localDirection = Vector3.new(localDirection.X, 0, math.abs(localDirection.Z));
+	end;
+
+	if localDirection.Magnitude < 0.001 then
+		localDirection = Vector3.new(-localPosition.X, 0, -localPosition.Z);
+	end;
+
+	if localDirection.Magnitude < 0.001 then
+		return direction;
+	end;
+
+	return borderCFrame:VectorToWorldSpace(localDirection.Unit).Unit;
 end;
 
 local function prepareClouds()
@@ -663,6 +696,7 @@ local function runTornado()
 	local nextDamageTime = 0;
 	local nextScanTime = 0;
 	local lastCenter = configuration.spawnPoint;
+	local pathOrigin = configuration.spawnPoint;
 	local borderCFrame, borderSize = getBorderBounds();
 
 	while elapsed < duration do
@@ -688,11 +722,26 @@ local function runTornado()
 		local wobbleSize = configuration.wobbleRadius * (1.2 - state.width * 0.8) * smoothStep(elapsed / 20);
 		local wobble = Vector3.new(math.cos(wobbleAngle), 0, math.sin(wobbleAngle)) * wobbleSize;
 
-		local proposedCenter = configuration.spawnPoint
+		local proposedCenter = pathOrigin
 			+ forward * travelled
 			+ sideDirection * (wander + lateTurn)
 			+ wobble;
-		tornadoCenter = clampCenterToBorder(proposedCenter, borderCFrame, borderSize);
+
+		if isBeyondBorder(proposedCenter, borderCFrame, borderSize) then
+			forward = redirectAtBorder(proposedCenter, forward, borderCFrame, borderSize);
+			sideDirection = Vector3.new(-forward.Z, 0, forward.X);
+			travelled = speed * deltaTime;
+			wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
+				* configuration.depthWander * 2;
+			pathOrigin = tornadoCenter - sideDirection * (wander + lateTurn)
+				- wobble;
+			proposedCenter = pathOrigin
+				+ forward * travelled
+				+ sideDirection * (wander + lateTurn)
+				+ wobble;
+		end;
+
+		tornadoCenter = proposedCenter;
 
 		local movement = tornadoCenter - lastCenter;
 
