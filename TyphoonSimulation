@@ -987,6 +987,10 @@ function TyphoonSimulation.Start(intensity, options)
 
 	options = options or {};
 
+	if player then
+		player:SetAttribute('SessionTropicalCyclones', (player:GetAttribute('SessionTropicalCyclones') or 0) + 1);
+	end;
+
 	running = true;
 	stopRequested = false;
 	reportedWind = 0;

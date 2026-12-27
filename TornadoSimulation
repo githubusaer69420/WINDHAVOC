@@ -1045,6 +1045,10 @@ end;
 function TornadoSimulation.Start(spawnPoint)
 	if running or (player and player:GetAttribute('TyphoonActive') == true) then return false end;
 
+	if player then
+		player:SetAttribute('SessionTornadoes', (player:GetAttribute('SessionTornadoes') or 0) + 1);
+	end;
+
 	if selectingSpawn then
 		stopSpawnSelection();
 	end;

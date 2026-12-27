@@ -612,7 +612,7 @@ local function describeTanks(count, tier)
 	return 'Officials also confirmed that ' .. pluralize(count, 'water tank', 'water tanks') .. ' collapsed, raising concerns about the local water supply.';
 end;
 
-local function generateNews(mapName, strongest, destroyedCounts, totals)
+local function generateNews(mapName, strongest, destroyedCounts, totals, _, cycloneCount)
 	totals = totals or {};
 	destroyedCounts = destroyedCounts or {};
 
@@ -673,7 +673,87 @@ local function generateNews(mapName, strongest, destroyedCounts, totals)
 	description = string.gsub(description, '%s+%.', '.');
 	description = string.gsub(description, '%s+$', '');
 
+	if cycloneCount > 0 then
+		description = 'Session records confirm ' .. pluralize(cycloneCount, 'tropical cyclone', 'tropical cyclones')
+			.. ' affected ' .. profile.Place .. '. This report covers the strongest cyclone and the combined session damage.\n\n'
+			.. description;
+	end;
+
 	return title, description, subtitle;
+end;
+
+local function generateTornadoNews(mapName, strongest, destroyedCounts, totals, tornadoCount, cycloneCount)
+	totals = totals or {};
+	destroyedCounts = destroyedCounts or {};
+
+	local profile = getMapProfile(mapName);
+	local totalAll = 0;
+	local destroyedAll = 0;
+
+	for index = 1, #structureGroups do
+		totalAll += totals[index] or 0;
+		destroyedAll += destroyedCounts[index] or 0;
+	end;
+
+	local percent = totalAll > 0 and math.floor(destroyedAll / totalAll * 100 + 0.5) or 0;
+	local buildingsDestroyed = (destroyedCounts[1] or 0)
+		+ (destroyedCounts[2] or 0)
+		+ (destroyedCounts[3] or 0);
+	local tier = getSeverityTier(percent, buildingsDestroyed);
+	local storm = stormNews[strongest] or defaultStormNews;
+	local eventPhrase = pluralize(tornadoCount, 'tornado event', 'tornado events');
+	local title;
+
+	if cycloneCount > 0 then
+		title = pickFrom({
+			profile.Name .. ' Assesses Tropical Cyclone And Tornado Damage',
+			'Tropical Cyclone And Tornado Activity Hits ' .. profile.Name,
+			'Tornadoes Follow Tropical Cyclone Activity In ' .. profile.Name,
+		});
+
+		eventPhrase = eventPhrase .. ' and ' .. pluralize(cycloneCount, 'tropical cyclone', 'tropical cyclones');
+	else
+		title = pickFrom({
+			'Tornadoes Strike ' .. profile.Name,
+			'Tornado Damage Reported In ' .. profile.Name,
+			profile.Name .. ' Counts The Cost After Tornado Activity',
+		});
+	end;
+
+	local tankSummary = describeTanks(destroyedCounts[5] or 0, tier);
+	local paragraphs = {
+		string.upper(profile.Name) .. ' - Final disaster records confirm ' .. eventPhrase
+			.. ' recorded in ' .. profile.Place .. ' during this session.',
+		'The session-wide damage assessment found about ' .. percent .. '% of the area affected, including '
+			.. buildFacilities(destroyedCounts) .. '. ' .. describeUtilities(destroyedCounts[4] or 0, tier)
+			.. (tankSummary ~= '' and ' ' .. tankSummary or ''),
+	};
+
+	if cycloneCount > 0 then
+		table.insert(
+			paragraphs,
+			'The tropical cyclone portion of the session included ' .. storm.Name
+				.. '. Structure totals combine damage across the recorded disasters and are not separated by event.'
+		);
+	end;
+
+	table.insert(
+		paragraphs,
+		'"Our teams are reviewing the full sequence of events and checking damaged buildings," said '
+			.. pickFrom(officialNames) .. '. Residents should avoid debris and unstable structures.'
+	);
+	table.insert(
+		paragraphs,
+		'Repair crews and emergency workers are assessing roads, utilities and shelters across '
+			.. profile.Settlement .. '.'
+	);
+	table.insert(
+		paragraphs,
+		'Officials urge residents to follow local safety guidance while recovery continues. '
+			.. outletName .. ' will report further updates.'
+	);
+
+	return title, table.concat(paragraphs, '\n\n'), 'By ' .. pickFrom(reporterNames) .. ' | ' .. outletName .. ' Staff Reporter';
 end;
 
 local function tween(object, duration, easingStyle, easingDirection, goal)
@@ -865,6 +945,8 @@ local function populateReport()
 	mapNameLabel.Text = getMapProfile(mapName).Name;
 
 	local strongest = player:GetAttribute('StrongestStorm');
+	local tornadoCount = player:GetAttribute('SessionTornadoes') or 0;
+	local cycloneCount = player:GetAttribute('SessionTropicalCyclones') or 0;
 
 	partsLabel.Text = formatNumber(player:GetAttribute('SessionParts') or 0);
 	pointsLabel.Text = '+' .. formatNumber(player:GetAttribute('SessionPoints') or 0);
@@ -873,8 +955,11 @@ local function populateReport()
 	local display = strongest and stormDisplay[strongest];
 
 	if display then
-		stormLabel.Text = display.Title;
+		stormLabel.Text = tornadoCount > 0 and (display.Title .. ' + TORNADO') or display.Title;
 		stormLabel.TextColor3 = display.Color;
+	elseif tornadoCount > 0 then
+		stormLabel.Text = 'TORNADO';
+		stormLabel.TextColor3 = Color3.fromRGB(255, 65, 65);
 	else
 		stormLabel.Text = configuration.noStormText;
 		stormLabel.TextColor3 = configuration.noStormColor;
@@ -891,7 +976,16 @@ local function populateReport()
 	end;
 
 	if not newsCache then
-		local success, title, description, subtitle = pcall(generateNews, mapName, strongest, destroyedCounts, totals);
+		local newsGenerator = tornadoCount > 0 and generateTornadoNews or generateNews;
+		local success, title, description, subtitle = pcall(
+			newsGenerator,
+			mapName,
+			strongest,
+			destroyedCounts,
+			totals,
+			tornadoCount,
+			cycloneCount
+		);
 
 		if success then
 			newsCache = {
@@ -1164,6 +1258,8 @@ local function resetReport()
 	player:SetAttribute('SessionParts', 0);
 	player:SetAttribute('SessionPoints', 0);
 	player:SetAttribute('StrongestStorm', nil);
+	player:SetAttribute('SessionTropicalCyclones', 0);
+	player:SetAttribute('SessionTornadoes', 0);
 end;
 
 local function resetSession()
@@ -1324,6 +1420,8 @@ reportScreen.BackgroundTransparency = 1;
 
 player:SetAttribute('SessionParts', 0);
 player:SetAttribute('SessionPoints', 0);
+player:SetAttribute('SessionTropicalCyclones', 0);
+player:SetAttribute('SessionTornadoes', 0);
 
 updateFinishButton();
 
