@@ -4,6 +4,7 @@ local replicatedStorage = game:GetService('ReplicatedStorage');
 local players = game:GetService('Players');
 local tweenService = game:GetService('TweenService');
 
+local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local terrain = workspace:WaitForChild('Terrain');
 local player = players.LocalPlayer;
 
@@ -22,6 +23,12 @@ local configuration = {
 	captureRadius = 75,
 	captureHeight = 90,
 	maxCapturedParts = 64,
+	damageRadius = 100,
+	damageInterval = 0.5,
+	maxDamageAttemptsPerTick = 30,
+	maxDestroyedPartsPerTick = 4,
+	baseDamage = 7,
+	minimumTravelDistance = 250,
 	orbitDuration = 4,
 	orbitRadiusMin = 6,
 	orbitRadiusMax = 22,
@@ -30,6 +37,14 @@ local configuration = {
 	releaseSpeed = 70,
 	releaseLiftSpeed = 80,
 	captureCooldown = 3,
+	vulnerability = {
+		Roof = 2.2,
+		Walls = 1.4,
+		Windows = 2.4,
+		Doors = 2,
+		Decorations = 3.2,
+		Glass = 5,
+	},
 };
 
 local running = false;
@@ -37,6 +52,8 @@ local clouds = nil;
 local restCloudState = nil;
 local activeCloudTween = nil;
 local tornadoPart = nil;
+local tornadoMovementTween = nil;
+local tornadoMovementConnection = nil;
 local tornadoTransparencyValue = nil;
 local tornadoTransparencyConnection = nil;
 local tornadoTransparencyTween = nil;
@@ -45,8 +62,11 @@ local tornadoEmitters = {};
 local capturedParts = setmetatable({}, {__mode = 'k'});
 local captureCooldowns = setmetatable({}, {__mode = 'k'});
 local tornadoAffectedParts = setmetatable({}, {__mode = 'k'});
+local destructionTargets = {};
+local tornadoCenter = configuration.spawnPoint;
+local tornadoDestination = configuration.spawnPoint;
 
-local function awaitTween(tween)
+local function awaitTween(tween, duringTween)
 	local completedEvent = Instance.new('BindableEvent');
 	local playbackState = nil;
 	local connection = tween.Completed:Connect(function(state)
@@ -56,12 +76,41 @@ local function awaitTween(tween)
 
 	tween:Play();
 
+	local preparationFinished = false;
+	local preparationError = nil;
+	local preparationEvent = duringTween and Instance.new('BindableEvent') or nil;
+
+	if duringTween then
+		task.spawn(function()
+			local success, message = pcall(duringTween);
+
+			if not success then
+				preparationError = message;
+			end;
+
+			preparationFinished = true;
+			preparationEvent:Fire();
+		end);
+	end;
+
 	if not playbackState then
 		completedEvent.Event:Wait();
 	end;
 
 	connection:Disconnect();
 	completedEvent:Destroy();
+
+	if preparationEvent then
+		if not preparationFinished then
+			preparationEvent.Event:Wait();
+		end;
+
+		preparationEvent:Destroy();
+
+		if preparationError then
+			error(preparationError);
+		end;
+	end;
 
 	return playbackState;
 end;
@@ -118,8 +167,22 @@ local function applyTransparency(value)
 	tornadoTransparencyValue.Value = value;
 end;
 
+local function stopTornadoMovement()
+	if tornadoMovementConnection then
+		tornadoMovementConnection:Disconnect();
+		tornadoMovementConnection = nil;
+	end;
+
+	if tornadoMovementTween then
+		tornadoMovementTween:Cancel();
+		tornadoMovementTween = nil;
+	end;
+end;
+
 local function playTornadoTransition(position, transparency, duration)
 	if not tornadoPart or not tornadoPart.Parent or not tornadoTransparencyValue then return false end;
+
+	stopTornadoMovement();
 
 	if tornadoTransparencyTween then
 		tornadoTransparencyTween:Cancel();
@@ -227,6 +290,77 @@ local function createTornado()
 	return true;
 end;
 
+local function prepareDestructionTargets()
+	table.clear(destructionTargets);
+
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+	local village = currentMap and currentMap:FindFirstChildOfClass('Model');
+
+	if not village then
+		warn('TornadoSimulation: current map model was not found; tornado will move without damaging structures');
+
+		tornadoCenter = configuration.spawnPoint;
+		tornadoDestination = configuration.spawnPoint + Vector3.new(configuration.minimumTravelDistance, 0, 0);
+
+		return;
+	end;
+
+	local minX = math.huge;
+	local maxX = -math.huge;
+
+	for _, structureModel in village:GetChildren() do
+		if not structureModel:IsA('Model') or not DestructionService.InitStructure(structureModel) then continue end;
+
+		local structurePosition = structureModel:GetPivot().Position;
+		local entries = {};
+
+		minX = math.min(minX, structurePosition.X);
+		maxX = math.max(maxX, structurePosition.X);
+
+		for _, descendant in structureModel:GetDescendants() do
+			if not descendant:IsA('BasePart') then continue end;
+
+			local category = descendant.Material == Enum.Material.Glass and 'Glass' or descendant.Parent.Name;
+			local record = DestructionService.GetPartRecord(structureModel.Name, descendant.Name);
+
+			if record and configuration.vulnerability[category] then
+				table.insert(entries, {
+					PartName = descendant.Name,
+					Category = category,
+				});
+			end;
+		end;
+
+		if #entries > 0 then
+			table.insert(destructionTargets, {
+				Model = structureModel,
+				Entries = entries,
+			});
+		end;
+	end;
+
+	if #destructionTargets == 0 then
+		warn('TornadoSimulation: no destructible structures found; tornado will move without damaging structures');
+
+		tornadoCenter = configuration.spawnPoint;
+		tornadoDestination = configuration.spawnPoint + Vector3.new(configuration.minimumTravelDistance, 0, 0);
+
+		return;
+	end;
+
+	local leftDistance = math.abs(configuration.spawnPoint.X - minX);
+	local rightDistance = math.abs(maxX - configuration.spawnPoint.X);
+	local direction = leftDistance > rightDistance and -1 or 1;
+	local destinationX = direction < 0 and minX or maxX;
+
+	if math.abs(destinationX - configuration.spawnPoint.X) < configuration.minimumTravelDistance then
+		destinationX = configuration.spawnPoint.X + direction * configuration.minimumTravelDistance;
+	end;
+
+	tornadoCenter = configuration.spawnPoint;
+	tornadoDestination = Vector3.new(destinationX, configuration.spawnPoint.Y, configuration.spawnPoint.Z);
+end;
+
 local function releasePart(part, track, launch)
 	if track.Mover and track.Mover.Parent then
 		track.Mover:Destroy();
@@ -238,9 +372,9 @@ local function releasePart(part, track, launch)
 	if not launch or not part.Parent or not part:IsDescendantOf(workspace) then return end;
 
 	local offset = Vector3.new(
-		part.Position.X - configuration.spawnPoint.X,
+		part.Position.X - tornadoCenter.X,
 		0,
-		part.Position.Z - configuration.spawnPoint.Z
+		part.Position.Z - tornadoCenter.Z
 	);
 	local tangent = offset.Magnitude > 0.001
 		and Vector3.new(-offset.Z, 0, offset.X).Unit
@@ -279,9 +413,9 @@ local function updateCapturedParts()
 
 		local progress = elapsed / configuration.orbitDuration;
 		local angle = track.Angle + progress * math.pi * 4;
-		local target = configuration.spawnPoint + Vector3.new(
+		local target = tornadoCenter + Vector3.new(
 			math.cos(angle) * track.Radius,
-			math.min(track.StartY + progress * 65, configuration.spawnPoint.Y + 80) - configuration.spawnPoint.Y,
+			math.min(track.StartY + progress * 65, tornadoCenter.Y + 80) - tornadoCenter.Y,
 			math.sin(angle) * track.Radius
 		);
 		local tangent = Vector3.new(-math.sin(angle), 0, math.cos(angle));
@@ -307,7 +441,7 @@ local function updateCapturedParts()
 
 		if cooldownUntil and cooldownUntil > now then continue end;
 
-		local offset = part.Position - configuration.spawnPoint;
+		local offset = part.Position - tornadoCenter;
 		local horizontalDistance = Vector3.new(offset.X, 0, offset.Z).Magnitude;
 
 		if horizontalDistance > configuration.captureRadius
@@ -328,12 +462,66 @@ local function updateCapturedParts()
 			StartedAt = now,
 			Angle = math.atan2(offset.Z, offset.X),
 			Radius = math.clamp(horizontalDistance, configuration.orbitRadiusMin, configuration.orbitRadiusMax),
-			StartY = math.max(part.Position.Y, configuration.spawnPoint.Y),
+			StartY = math.max(part.Position.Y, tornadoCenter.Y),
 		};
 		part:SetAttribute('TornadoLifted', true);
 		tornadoAffectedParts[part] = true;
 
 		activeCount += 1;
+	end;
+end;
+
+local function damageNearbyStructures(intensity)
+	local pendingLimit = DestructionService.configuration.throttle.maxPendingForDamage;
+
+	if DestructionService.GetPendingCount() >= pendingLimit then return end;
+
+	local attempts = 0;
+	local destroyed = 0;
+
+	for _, structure in destructionTargets do
+		if attempts >= configuration.maxDamageAttemptsPerTick
+			or destroyed >= configuration.maxDestroyedPartsPerTick then
+			break;
+		end;
+
+		local model = structure.Model;
+
+		if not model.Parent then continue end;
+
+		local offset = model:GetPivot().Position - tornadoCenter;
+		local distance = Vector3.new(offset.X, 0, offset.Z).Magnitude;
+
+		if distance > configuration.damageRadius then continue end;
+
+		local proximity = 1 - distance / configuration.damageRadius;
+		local intensityScale = 0.25 + intensity * 1.75;
+		local damageScale = intensityScale * (0.25 + proximity * 0.75);
+		local startIndex = math.random(1, #structure.Entries);
+
+		for entryOffset = 0, #structure.Entries - 1 do
+			if attempts >= configuration.maxDamageAttemptsPerTick
+				or destroyed >= configuration.maxDestroyedPartsPerTick then
+				break;
+			end;
+
+			local entry = structure.Entries[(startIndex + entryOffset - 1) % #structure.Entries + 1];
+			local record = DestructionService.GetPartRecord(model.Name, entry.PartName);
+
+			if not record or record.AlreadyDestroyed then continue end;
+
+			attempts += 1;
+
+			local damage = configuration.baseDamage
+				* configuration.vulnerability[entry.Category]
+				* damageScale
+				* (0.75 + math.random() * 0.5);
+			local result = DestructionService.TakeDamage(model, entry.PartName, damage);
+
+			if result == 'Destroyed' and record.AlreadyDestroyed then
+				destroyed += 1;
+			end;
+		end;
 	end;
 end;
 
@@ -346,7 +534,7 @@ local function runTornado()
 		Color = configuration.cloudStormColor,
 	}, configuration.skyDarkenDuration);
 
-	if awaitTween(cloudTween) ~= Enum.PlaybackState.Completed then return end;
+	if awaitTween(cloudTween, prepareDestructionTargets) ~= Enum.PlaybackState.Completed then return end;
 	if not createTornado() then return end;
 	if not playTornadoTransition(configuration.spawnPoint, 0.87, configuration.transitionDuration) then return end;
 
@@ -361,12 +549,32 @@ local function runTornado()
 	end);
 	tornadoIntensityConnection = intensityConnection;
 	local intensityStartedAt = os.clock();
+	local nextDamageTime = intensityStartedAt;
 
 	tornadoTransparencyTween = intensityTween;
+	tornadoMovementTween = tweenService:Create(
+		tornadoPart,
+		TweenInfo.new(configuration.intensityDuration, Enum.EasingStyle.Linear),
+		{Position = tornadoDestination}
+	);
+	local movementFinished = false;
+	tornadoMovementConnection = tornadoMovementTween.Completed:Connect(function()
+		movementFinished = true;
+	end);
 	intensityTween:Play();
+	tornadoMovementTween:Play();
 
 	while os.clock() - intensityStartedAt < configuration.intensityDuration do
+		local progress = math.clamp((os.clock() - intensityStartedAt) / configuration.intensityDuration, 0, 1);
+		tornadoCenter = tornadoPart.Position;
+
 		updateCapturedParts();
+
+		if os.clock() >= nextDamageTime then
+			damageNearbyStructures(progress);
+			nextDamageTime = os.clock() + configuration.damageInterval;
+		end;
+
 		task.wait(0.1);
 	end;
 
@@ -380,6 +588,12 @@ local function runTornado()
 	if tornadoTransparencyTween == intensityTween then
 		tornadoTransparencyTween = nil;
 	end;
+
+	if tornadoMovementTween and not movementFinished then
+		tornadoMovementTween.Completed:Wait();
+	end;
+
+	stopTornadoMovement();
 end;
 
 local function cleanupTornado()
@@ -400,6 +614,8 @@ local function cleanupTornado()
 		tornadoTransparencyTween:Cancel();
 		tornadoTransparencyTween = nil;
 	end;
+
+	stopTornadoMovement();
 
 	if tornadoPart and tornadoPart.Parent then
 		playTornadoTransition(
@@ -433,6 +649,9 @@ local function cleanupTornado()
 	table.clear(capturedParts);
 	table.clear(captureCooldowns);
 	table.clear(tornadoAffectedParts);
+	table.clear(destructionTargets);
+	tornadoCenter = configuration.spawnPoint;
+	tornadoDestination = configuration.spawnPoint;
 
 	if clouds and clouds.Parent and restCloudState then
 		local cloudTween = tweenClouds(restCloudState, configuration.skyRestoreDuration);
