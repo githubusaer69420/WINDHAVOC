@@ -17,6 +17,8 @@ local openSettingsEvent = replicatedStorage:WaitForChild('OpenSettings');
 
 local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
 local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
+local generalLoadEvent = replicatedStorage:WaitForChild('GeneralLoad');
+local generalLoadCompletedEvent = replicatedStorage:WaitForChild('GeneralLoadCompleted');
 
 local configuration = {
 	inDuration = 1,
@@ -25,6 +27,7 @@ local configuration = {
 	outDuration = 0.5,
 	outEasingStyle = Enum.EasingStyle.Quad,
 	outEasingDirection = Enum.EasingDirection.In,
+	returnLoadDuration = 1.5,
 };
 
 local onPosition = playFrame.Position;
@@ -38,6 +41,7 @@ local offPosition = UDim2.new(
 local activeTween = nil;
 local busy = false;
 local typhoonHasRun = false;
+local menuLoadRequestId = 0;
 
 local function isTyphoonActive()
 	return player:GetAttribute('TyphoonActive') == true;
@@ -117,12 +121,44 @@ returnButton.Activated:Connect(function()
 
 	busy = true;
 
+	menuLoadRequestId += 1;
+	local requestId = menuLoadRequestId;
+	local loadCompleted = false;
+	local playFrameHidden = false;
+	local returnStarted = false;
+	local completionConnection;
+
+	local function tryReturnToMenu()
+		if not loadCompleted or not playFrameHidden or returnStarted then
+			return;
+		end;
+
+		returnStarted = true;
+		completionConnection:Disconnect();
+		returnToMenuEvent:Fire();
+	end;
+
+	completionConnection = generalLoadCompletedEvent.Event:Connect(function(headingTo, completedRequestId)
+		if headingTo ~= 'Main Menu' or completedRequestId ~= requestId then
+			return;
+		end;
+
+		loadCompleted = true;
+		tryReturnToMenu();
+	end);
+
+	generalLoadEvent:Fire('Main Menu', configuration.returnLoadDuration, requestId);
+
 	local outTween = slide(offPosition, configuration.outDuration, configuration.outEasingStyle, configuration.outEasingDirection);
 
 	outTween.Completed:Connect(function(playbackState)
-		if playbackState ~= Enum.PlaybackState.Completed then return end;
+		if playbackState ~= Enum.PlaybackState.Completed then
+			completionConnection:Disconnect();
+			return;
+		end;
 
-		returnToMenuEvent:Fire();
+		playFrameHidden = true;
+		tryReturnToMenu();
 	end);
 end);
 

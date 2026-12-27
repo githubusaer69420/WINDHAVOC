@@ -4,6 +4,15 @@ local localizationService = game:GetService('LocalizationService');
 local players = game:GetService('Players');
 
 local generalLoadEvent = replicatedStorage:WaitForChild('GeneralLoad');
+local generalLoadCompletedEvent = replicatedStorage:FindFirstChild('GeneralLoadCompleted');
+
+if not generalLoadCompletedEvent then
+	generalLoadCompletedEvent = Instance.new('BindableEvent');
+	generalLoadCompletedEvent.Name = 'GeneralLoadCompleted';
+	generalLoadCompletedEvent.Parent = replicatedStorage;
+elseif not generalLoadCompletedEvent:IsA('BindableEvent') then
+	error(generalLoadCompletedEvent:GetFullName() .. ' must be a BindableEvent');
+end;
 
 local loadingGui = script.Parent;
 local black = loadingGui:WaitForChild('Black');
@@ -347,7 +356,7 @@ loadScale.Scale = 0;
 loadProgress.Text = '0%';
 loadingGui.Enabled = false;
 
-generalLoadEvent.Event:Connect(function(headingTo, seconds)
+generalLoadEvent.Event:Connect(function(headingTo, seconds, requestId)
 	if type(seconds) ~= 'number' or seconds < 0 or seconds ~= seconds or seconds == math.huge then
 		warn('GeneralLoad expected a finite, non-negative duration in seconds.');
 		return;
@@ -408,5 +417,6 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds)
 
 	if runId == activeRun then
 		loadingGui.Enabled = false;
+		generalLoadCompletedEvent:Fire(headingTo, requestId);
 	end;
 end);
