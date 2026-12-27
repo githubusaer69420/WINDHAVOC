@@ -1,10 +1,13 @@
 local tweenService = game:GetService('TweenService');
 local replicatedStorage = game:GetService('ReplicatedStorage');
+local localizationService = game:GetService('LocalizationService');
+local players = game:GetService('Players');
 
 local generalLoadEvent = replicatedStorage:WaitForChild('GeneralLoad');
 
 local loadingGui = script.Parent;
 local black = loadingGui:WaitForChild('Black');
+local player = players.LocalPlayer;
 local load = loadingGui:WaitForChild('Load');
 local loadScale = load:WaitForChild('UIScale');
 local imageFrame = load:WaitForChild('ImageFrame');
@@ -20,6 +23,48 @@ local animationConfiguration = {
 	fadeDuration = 0.35,
 	easingStyle = Enum.EasingStyle.Quad,
 	easingDirection = Enum.EasingDirection.Out,
+	rotationDuration = 24,
+	rotationDegreesPerCycle = 360,
+};
+
+local southernHemisphereCountryCodes = {
+	AR = true,
+	AU = true,
+	BI = true,
+	BO = true,
+	BR = true,
+	BW = true,
+	CL = true,
+	CD = true,
+	CG = true,
+	ID = true,
+	FJ = true,
+	KM = true,
+	LS = true,
+	MG = true,
+	MU = true,
+	MW = true,
+	MZ = true,
+	NA = true,
+	NR = true,
+	NZ = true,
+	PE = true,
+	PG = true,
+	PY = true,
+	RW = true,
+	SC = true,
+	SB = true,
+	SZ = true,
+	TL = true,
+	TO = true,
+	TV = true,
+	TZ = true,
+	UY = true,
+	VU = true,
+	WS = true,
+	ZA = true,
+	ZM = true,
+	ZW = true,
 };
 
 local elementsToFade = {
@@ -94,9 +139,68 @@ for _, element in ipairs(elementsToFade) do
 end;
 
 local originalInfillSize = loadInfill.Size;
+local progressValue = Instance.new('NumberValue');
+
+progressValue.Changed:Connect(function(progress)
+	local percentage = math.clamp(progress, 0, 1);
+	loadProgress.Text = math.floor(percentage * 100 + 0.5) .. '%';
+end);
 
 local activeTweens = {};
 local activeRun = 0;
+local rotationDirection = -1;
+local rotationTween;
+
+local function stopRotation()
+	if rotationTween then
+		rotationTween:Cancel();
+		rotationTween = nil;
+	end;
+end;
+
+local function startRotation(runId)
+	if runId ~= activeRun then
+		return;
+	end;
+
+	stopRotation();
+
+	rotationTween = tweenService:Create(
+		imageFrame,
+		TweenInfo.new(
+			animationConfiguration.rotationDuration,
+			Enum.EasingStyle.Linear,
+			Enum.EasingDirection.InOut,
+			-1,
+			false
+		),
+		{
+			Rotation = imageFrame.Rotation + animationConfiguration.rotationDegreesPerCycle * rotationDirection,
+		}
+	);
+
+	rotationTween:Play();
+end;
+
+task.spawn(function()
+	local success, countryCode = pcall(function()
+		return localizationService:GetCountryRegionForPlayerAsync(player);
+	end);
+
+	if success and type(countryCode) == 'string' then
+		local hemisphereDirection = southernHemisphereCountryCodes[string.upper(countryCode)] and 1 or -1;
+
+		if hemisphereDirection ~= rotationDirection then
+			rotationDirection = hemisphereDirection;
+
+			if rotationTween then
+				startRotation(activeRun);
+			end;
+		end;
+	else
+		warn('Unable to determine player hemisphere for loading-screen rotation; using Northern Hemisphere direction:', countryCode);
+	end;
+end);
 
 local function removeActiveTween(tween)
 	local index = table.find(activeTweens, tween);
@@ -212,17 +316,18 @@ local function makeScaleGoal(scale)
 	};
 end;
 
-local function makeInfillGoal(percentage)
+local function makeLoadingProgressGoals()
 	return {
 		{
 			Object = loadInfill,
 			Goals = {
-				Size = UDim2.new(
-					percentage,
-					0,
-					originalInfillSize.Y.Scale,
-					originalInfillSize.Y.Offset
-				),
+				Size = UDim2.new(1, 0, originalInfillSize.Y.Scale, originalInfillSize.Y.Offset),
+			},
+		},
+		{
+			Object = progressValue,
+			Goals = {
+				Value = 1,
 			},
 		},
 	};
@@ -231,6 +336,7 @@ end;
 setElementVisibility(false);
 setVisualTransparency(true);
 loadScale.Scale = 0;
+loadProgress.Text = '0%';
 loadingGui.Enabled = false;
 
 generalLoadEvent.Event:Connect(function(headingTo, seconds)
@@ -243,10 +349,13 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds)
 	local runId = activeRun;
 
 	cancelActiveTweens();
+	stopRotation();
 
 	loadingGui.Enabled = true;
 	loadScale.Scale = 0;
 	loadInfill.Size = UDim2.new(0, 0, originalInfillSize.Y.Scale, originalInfillSize.Y.Offset);
+	progressValue.Value = 0;
+	loadProgress.Text = '0%';
 	headingToText.Text = 'Heading To: ' .. tostring(headingTo);
 	setVisualTransparency(true);
 	setElementVisibility(false);
@@ -256,12 +365,13 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds)
 	end;
 
 	setElementVisibility(true);
+	startRotation(runId);
 
 	if not tweenGroup(runId, animationConfiguration.fadeDuration, makeVisualGoals(false)) then
 		return;
 	end;
 
-	if not tweenGroup(runId, seconds, makeInfillGoal(1)) then
+	if not tweenGroup(runId, seconds, makeLoadingProgressGoals()) then
 		return;
 	end;
 
@@ -269,6 +379,7 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds)
 		return;
 	end;
 
+	stopRotation();
 	setElementVisibility(false);
 
 	if not tweenGroup(runId, animationConfiguration.scaleOutDuration, makeScaleGoal(0)) then
