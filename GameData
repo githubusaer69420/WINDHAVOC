@@ -361,6 +361,60 @@ GameData.ResidentThoughts = {
 		"That gust nearly took me off my feet.",
 	},
 
+	tornadoDeveloping = {
+		"Those clouds are building into something strange.",
+		"That sky is getting darker by the second.",
+		"I should get inside before this gets worse.",
+	},
+
+	tornadoFormation = {
+		"That funnel is touching down. I need real shelter now.",
+		"That is a tornado. Move, now.",
+		"Get away from the windows and find somewhere safe.",
+	},
+
+	tornadoIntensifying = {
+		"The tornado is getting wider. Stay under cover.",
+		"That funnel is growing. I hope the shelter holds.",
+		"Everything outside is starting to lift.",
+	},
+
+	tornadoPeak = {
+		"I've never heard anything this loud.",
+		"Stay low and keep away from the doors.",
+		"That sound is right overhead. Hold on.",
+	},
+
+	tornadoWeakening = {
+		"It sounds a little farther away. Stay put.",
+		"The roar is easing, but it's not safe yet.",
+		"Wait until the tornado has fully passed.",
+	},
+
+	tornadoDissipating = {
+		"The funnel is lifting. We should still be careful.",
+		"That sounds like it's finally fading.",
+		"Let's wait a little longer before going outside.",
+	},
+
+	tornadoRetreating = {
+		"I need to get to shelter before it reaches me.",
+		"Keep moving. That funnel is getting closer.",
+		"Find somewhere sturdy and get away from the windows.",
+	},
+
+	tornadoSheltered = {
+		"Stay away from the windows until it's over.",
+		"I can hear the tornado outside. Keep low.",
+		"I hope everyone made it inside.",
+	},
+
+	tornadoCaught = {
+		"I can't get my feet back under me!",
+		"Everything is spinning. I need to get down!",
+		"Hold on to something!",
+	},
+
 	caughtOutside = {
 		"There's nowhere close enough. What am I going to do?",
 		"I need cover, and I need it now.",
@@ -614,6 +668,51 @@ GameData.ChildResidentThoughts = {
 		"I need to find {housemate} and get somewhere safe.",
 		"Please let the grown-ups be close by.",
 		"I should keep moving and stay away from the wires.",
+	},
+
+	tornadoDeveloping = {
+		"Those clouds look strange. I should find a grown-up.",
+		"The sky is getting dark really fast.",
+	},
+
+	tornadoFormation = {
+		"That tornado is touching the ground!",
+		"I need to get somewhere safe right now.",
+	},
+
+	tornadoIntensifying = {
+		"It's getting bigger. I want to stay inside.",
+		"Please let the shelter keep us safe.",
+	},
+
+	tornadoPeak = {
+		"It's so loud. Please stay with me.",
+		"Can we hide somewhere away from the windows?",
+	},
+
+	tornadoWeakening = {
+		"It's quieter, but can we wait inside?",
+		"I don't think it's safe outside yet.",
+	},
+
+	tornadoDissipating = {
+		"Is it going away? Let's wait with the grown-ups.",
+		"I can still hear it a little.",
+	},
+
+	tornadoRetreating = {
+		"I need to get somewhere safe with {housemate}.",
+		"Please let a grown-up be nearby.",
+	},
+
+	tornadoSheltered = {
+		"Can I stay close to {housemate}?",
+		"I hope everyone is safe inside.",
+	},
+
+	tornadoCaught = {
+		"Help! I can't stay on the ground!",
+		"Everything is spinning!",
 	},
 
 	caughtOutside = {

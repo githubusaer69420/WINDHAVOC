@@ -39,7 +39,7 @@ local configuration = {
 		{ time = 166, intensity = 0, width = 0.005, opacity = 0, lift = 1, lean = 1, },
 	},
 	phaseSchedule = {
-		{ phase = 'Tornado Touchdown', endsAt = 16, },
+		{ phase = 'Tornado Formation', endsAt = 16, },
 		{ phase = 'Tornado Intensification', endsAt = 55, },
 		{ phase = 'Tornado Peak', endsAt = 110, },
 		{ phase = 'Tornado Weakening', endsAt = 140, },
@@ -763,6 +763,10 @@ end;
 
 function TornadoSimulation.GetPhase()
 	return currentPhase;
+end;
+
+function TornadoSimulation.GetFormationDuration()
+	return configuration.skyDarkenDuration + configuration.phaseSchedule[1].endsAt;
 end;
 
 function TornadoSimulation.IsRunning()

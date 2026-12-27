@@ -5,6 +5,7 @@ local pathfindingService = game:GetService('PathfindingService');
 local runService = game:GetService('RunService');
 
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
+local TornadoSimulation = require(replicatedStorage:WaitForChild('TornadoSimulation'));
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local ragdollModule = require(replicatedStorage:WaitForChild('Ragdoll'));
 local SoundModule = require(replicatedStorage:WaitForChild('SoundService'));
@@ -115,9 +116,13 @@ local configuration = {
 	severeMinSpeed = 28,
 	severeMinMomentum = 150,
 	severeDebrisTypes = {Walls = true, Roof = true, Doors = true, Windows = true, Decorations = true},
-	fallDamageStartSpeed = 60,
-	fallDamageLethalSpeed = 120,
 	tornadoHitLaunchSpeed = 80,
+	tornadoFallInjurySpeed = 30,
+	tornadoFallFractureSpeed = 60,
+	tornadoFallSevereSpeed = 100,
+	tornadoResidentLiftSpeed = 24,
+	tornadoResidentMaxSpeed = 140,
+	tornadoResidentResponse = 2.5,
 	knockdownDuration = NumberRange.new(2.5, 4),
 	knockbackSpeed = 18,
 	hitImmunity = 1.5,
@@ -233,6 +238,7 @@ local shelters = {};
 local doorControllers = {};
 local activeMap = nil;
 local hookDebrisDamage = nil;
+local endTornadoLift = nil;
 local crossingStopWarningShown = false;
 local crossingRouteWarningShown = false;
 
@@ -1947,7 +1953,13 @@ end;
 
 -- walks the resident into a different building (used when their shelter is breached or they get caught outside)
 local function moveToShelter(resident, target)
-	if resident.shelter == target then return end;
+	if resident.shelter == target then
+		if resident.outside and target == resident.home then
+			return goHome(resident);
+		end;
+
+		return;
+	end;
 
 	setDestination(resident, target == resident.home and 'Home' or target.structure.Name);
 
@@ -2166,6 +2178,10 @@ local function runRoutine(resident)
 end;
 
 local function isStormActive()
+	if TornadoSimulation.IsRunning() then
+		return true;
+	end;
+
 	if not TyphoonSimulation.IsRunning() then
 		return false;
 	end;
@@ -2306,6 +2322,47 @@ end;
 -- caught outside when the storm arrives
 local function startRetreat(resident)
 	startShelterSearch(resident, getGuardianMeetupShelter(resident) or pickSafeShelter(resident) or resident.home);
+end;
+
+local function isSafeRetreatShelter(shelter)
+	return shelter ~= nil
+		and not isShelterBreached(shelter)
+		and not ResidentDanger.IsInDanger(shelter.frontPosition);
+end;
+
+local function startTornadoRetreat(resident)
+	if resident.retreating or resident.relocating then return end;
+	if os.clock() < resident.relocateRetryAt then return end;
+
+	local currentShelter = resident.shelter;
+	local guardianShelter = getGuardianMeetupShelter(resident);
+
+	if not resident.outside and isSafeRetreatShelter(currentShelter)
+		and (not guardianShelter or guardianShelter == currentShelter) then
+		resident.tornadoRetreatStarted = true;
+
+		return;
+	end;
+
+	local target = isSafeRetreatShelter(guardianShelter) and guardianShelter
+		or pickSafeShelter(resident);
+
+	if not target and isSafeRetreatShelter(currentShelter) then
+		target = currentShelter;
+	end;
+
+	if not target and isSafeRetreatShelter(resident.home) then
+		target = resident.home;
+	end;
+
+	if not target then
+		resident.relocateRetryAt = os.clock() + configuration.relocateRetryDelay;
+
+		return;
+	end;
+
+	resident.tornadoRetreatStarted = true;
+	startShelterSearch(resident, target);
 end;
 
 -- the building they're in got breached by the wind
@@ -2655,28 +2712,59 @@ local function killResident(resident, reason)
 end
 
 local function applyFallDamage(resident, impactSpeed)
-	if resident.dead or impactSpeed <= configuration.fallDamageStartSpeed then return end;
+	if resident.dead or impactSpeed < configuration.tornadoFallInjurySpeed then return end;
 
 	local model = resident.model;
 	local humanoid = model and model:FindFirstChildOfClass('Humanoid');
 
 	if not humanoid or humanoid.Health <= 0 then return end;
 
-	local damageFraction = math.clamp(
-		(impactSpeed - configuration.fallDamageStartSpeed)
-			/ (configuration.fallDamageLethalSpeed - configuration.fallDamageStartSpeed),
-		0,
-		1
-	);
-	local damage = humanoid.MaxHealth * damageFraction;
+	local function chooseLimbs(candidates, count)
+		local available = table.clone(candidates);
+		local selected = {};
 
-	if damage >= humanoid.Health then
+		for _ = 1, math.min(count, #available) do
+			local index = random:NextInteger(1, #available);
+
+			table.insert(selected, table.remove(available, index));
+		end;
+
+		return selected;
+	end;
+
+	if impactSpeed >= configuration.tornadoFallSevereSpeed then
+		for limbName in pairs(damageLimbs) do
+			setLimbCondition(resident, limbName, 'Fractured', 0, 'Fractured', 'fall damage');
+		end;
+
+		resident.broken = {
+			LeftArm = true,
+			RightArm = true,
+			LeftLeg = true,
+			RightLeg = true,
+		};
+		applyBrokenLimbs(resident);
 		killResident(resident, 'fall damage');
 
 		return;
 	end;
 
-	humanoid.Health -= damage;
+	if impactSpeed >= configuration.tornadoFallFractureSpeed then
+		resident.broken = resident.broken or {};
+
+		for _, limbName in chooseLimbs({'LeftArm', 'RightArm', 'LeftLeg', 'RightLeg'}, random:NextInteger(1, 3)) do
+			resident.broken[limbName] = true;
+			setLimbCondition(resident, limbName, 'Fractured', 35, 'Fractured', 'fall damage');
+		end;
+
+		applyBrokenLimbs(resident);
+
+		return;
+	end;
+
+	for _, limbName in chooseLimbs({'Head', 'Torso', 'LeftArm', 'RightArm', 'LeftLeg', 'RightLeg'}, random:NextInteger(1, 2)) do
+		setLimbCondition(resident, limbName, 'Injured', 65, 'Injured', 'fall damage');
+	end;
 end
 
 local function updateFallSpeed(resident, humanoid, rootPart)
@@ -2695,8 +2783,8 @@ local function updateFallSpeed(resident, humanoid, rootPart)
 end
 
 local function applyFallDamageOnGroundContact(resident, bodyPart, hit)
-	if not resident.tornadoFallDamage then return end;
-	if not hit.Anchored or (resident.fallSpeed or 0) <= configuration.fallDamageStartSpeed then return end;
+	if not resident.tornadoFallDamage and not resident.tornadoCaught then return end;
+	if not hit.Anchored then return end;
 
 	local params = RaycastParams.new();
 
@@ -2712,7 +2800,11 @@ local function applyFallDamageOnGroundContact(resident, bodyPart, hit)
 
 	resident.fallSpeed = 0;
 	resident.tornadoFallDamage = false;
-	applyFallDamage(resident, impactSpeed);
+	if impactSpeed >= configuration.tornadoFallInjurySpeed then
+		applyFallDamage(resident, impactSpeed);
+	end;
+
+	if endTornadoLift then endTornadoLift(resident) end;
 end
 
 
@@ -3242,6 +3334,7 @@ hookDebrisDamage = function(resident)
 
 	resident.fallSpeed = 0;
 	resident.tornadoFallDamage = false;
+	resident.tornadoCaught = false;
 	resident.recentHits = setmetatable({}, {__mode = 'k'});
 	resident.stuckShards = 0;
 	resident.broken = {};
@@ -3264,6 +3357,7 @@ hookDebrisDamage = function(resident)
 
 					resident.tornadoFallDamage = false;
 					applyFallDamage(resident, impactSpeed);
+					if endTornadoLift then endTornadoLift(resident) end;
 				end;
 
 				resident.fallSpeed = 0;
@@ -3392,11 +3486,21 @@ local function getWindThoughtKey()
 	return 'shelterHomeLight';
 end;
 
+local tornadoThoughtsByPhase = {
+	['Tornado Disturbance Developing'] = 'tornadoDeveloping',
+	['Tornado Formation'] = 'tornadoFormation',
+	['Tornado Intensification'] = 'tornadoIntensifying',
+	['Tornado Peak'] = 'tornadoPeak',
+	['Tornado Weakening'] = 'tornadoWeakening',
+	['Tornado Dissipation'] = 'tornadoDissipating',
+};
+
 -- works out which status the resident is in right now (highest priority first)
 local function getThoughtKey(resident)
 	if resident.dead then return nil end;
 	if resident.electrocuting then return 'electrocuted' end;
 	if resident.downed then return 'knockedDown' end;
+	if resident.tornadoCaught then return 'tornadoCaught' end;
 	if next(resident.detached or {}) then return 'limbLost' end;
 	if resident.torsoBleed then return 'torsoWound' end;
 	if (resident.stuckShards or 0) > 0 then return 'glass' end;
@@ -3412,6 +3516,22 @@ local function getThoughtKey(resident)
 
 	local home = resident.home;
 	local shelter = resident.shelter;
+
+	if TornadoSimulation.IsRunning() then
+		local tornadoPhase = TornadoSimulation.GetPhase();
+
+		resident.lastStormAt = os.clock();
+
+		if resident.retreating or (resident.tornadoRetreatStarted and resident.outside) then
+			return 'tornadoRetreating';
+		end;
+
+		if shelter and isSafeRetreatShelter(shelter) and not resident.outside then
+			return 'tornadoSheltered';
+		end;
+
+		return tornadoThoughtsByPhase[tornadoPhase] or 'tornadoFormation';
+	end;
 
 	if isStormActive() then
 		resident.lastStormAt = os.clock();
@@ -3543,9 +3663,19 @@ local function updateThoughts()
 end;
 
 local function watchForStorm()
+	local tornadoFormationStartedAt = nil;
+
 	while true do
-		local active = isStormActive();
+		local tornadoRunning = TornadoSimulation.IsRunning();
+		local tornadoPhase = tornadoRunning and TornadoSimulation.GetPhase() or 'Idle';
+		local active = tornadoRunning or isStormActive();
 		local now = os.clock();
+
+		if tornadoPhase == 'Tornado Formation' and not tornadoFormationStartedAt then
+			tornadoFormationStartedAt = now;
+		elseif not tornadoRunning or tornadoPhase == 'Tornado Intensification' then
+			tornadoFormationStartedAt = nil;
+		end;
 
 		if active then
 			for _, shelter in shelters do
@@ -3566,6 +3696,8 @@ local function watchForStorm()
 
 			if not active then
 				resident.sawStorm = false;
+				resident.tornadoRetreatAt = nil;
+				resident.tornadoRetreatStarted = false;
 
 				if resident.stormHit and not resident.hold then
 					resident.stormHit = false;
@@ -3582,22 +3714,38 @@ local function watchForStorm()
 				resident.stormHit = true;
 
 				if resident.model then
-					local shelter = resident.shelter;
-					local sheltered = shelter ~= nil and not shelter.breached;
+					if tornadoRunning then
+						if tornadoPhase == 'Tornado Formation' and tornadoFormationStartedAt then
+							if not resident.tornadoRetreatAt then
+								resident.tornadoRetreatAt = tornadoFormationStartedAt
+									+ random:NextNumber() * TornadoSimulation.GetFormationDuration();
+							end;
 
-					if resident.outside and not resident.sawStorm then
-						resident.sawStorm = true;
-
-						startRetreat(resident);
-					elseif resident.isChild and resident.shelter and not resident.relocating then
-						local guardianShelter = getGuardianMeetupShelter(resident);
-
-						if guardianShelter and guardianShelter ~= resident.shelter then
-							startShelterSearch(resident, guardianShelter);
+							if not resident.tornadoRetreatStarted and now >= resident.tornadoRetreatAt then
+								startTornadoRetreat(resident);
+							end;
+						elseif tornadoPhase ~= 'Tornado Disturbance Developing'
+							and tornadoPhase ~= 'Tornado Formation'
+							and not resident.tornadoRetreatStarted then
+							startTornadoRetreat(resident);
 						end;
-					elseif shelter and shelter.breached and not resident.relocating and now >= resident.relocateRetryAt then
-						-- the building they're in has been torn open, find somewhere else
-						startRelocate(resident);
+					else
+						local shelter = resident.shelter;
+
+						if resident.outside and not resident.sawStorm then
+							resident.sawStorm = true;
+
+							startRetreat(resident);
+						elseif resident.isChild and resident.shelter and not resident.relocating then
+							local guardianShelter = getGuardianMeetupShelter(resident);
+
+							if guardianShelter and guardianShelter ~= resident.shelter then
+								startShelterSearch(resident, guardianShelter);
+							end;
+						elseif shelter and shelter.breached and not resident.relocating and now >= resident.relocateRetryAt then
+							-- the building they're in has been torn open, find somewhere else
+							startRelocate(resident);
+						end;
 					end;
 				end;
 			end;
@@ -3655,8 +3803,88 @@ local function pushLivingResident(resident, deltaTime)
 	rootPart:ApplyImpulse((flatWind - flatVelocity) * rootPart.AssemblyMass * blend);
 end;
 
+local function startTornadoLift(resident, humanoid)
+	if resident.tornadoCaught or resident.dead then return end;
+
+	local model = resident.model;
+
+	if not model or not model.Parent then return end;
+
+	resident.tornadoCaught = true;
+	resident.tornadoFallDamage = true;
+	resident.fallSpeed = 0;
+	resident.tornadoPreviousAutoRotate = humanoid.AutoRotate;
+	pausedHumanoids[humanoid] = true;
+	humanoid.AutoRotate = false;
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, true);
+	humanoid:ChangeState(Enum.HumanoidStateType.Physics);
+	model:SetAttribute('Ragdoll', 1);
+
+	local success, message = pcall(ragdollModule.Ragdoll, model, true);
+
+	if not success then
+		warn('Resident Handler: tornado ragdoll failed ' .. tostring(message));
+	end;
+
+	resident.bodyParts = collectBodyParts(model);
+end;
+
+endTornadoLift = function(resident)
+	if not resident.tornadoCaught then return end;
+
+	local model = resident.model;
+	local humanoid = model and model:FindFirstChildOfClass('Humanoid');
+
+	resident.tornadoCaught = false;
+	if humanoid then pausedHumanoids[humanoid] = nil end;
+
+	if resident.dead or not model or not model.Parent or not humanoid then return end;
+
+	model:SetAttribute('Ragdoll', 0);
+
+	local success, message = pcall(ragdollModule.Ragdoll, model, false);
+
+	if not success then
+		warn('Resident Handler: tornado ragdoll recovery failed ' .. tostring(message));
+	end;
+
+	humanoid.AutoRotate = resident.tornadoPreviousAutoRotate ~= false;
+	resident.tornadoPreviousAutoRotate = nil;
+	stabilizeNpcHumanoid(model);
+	applyBrokenLimbs(resident);
+	humanoid:ChangeState(Enum.HumanoidStateType.GettingUp);
+	resident.bodyParts = nil;
+end;
+
+local function pushTornadoResident(resident, deltaTime)
+	local model = resident.model;
+	local humanoid = model and model:FindFirstChildOfClass('Humanoid');
+	local rootPart = model and model:FindFirstChild('HumanoidRootPart');
+
+	if not humanoid or not rootPart or humanoid.Health <= 0 or rootPart.Anchored then return end;
+
+	local wind = TornadoSimulation.GetWindVelocity(rootPart.Position);
+
+	if wind.Magnitude > configuration.tornadoResidentMaxSpeed then
+		wind = wind.Unit * configuration.tornadoResidentMaxSpeed;
+	end;
+
+	if wind.Y >= configuration.tornadoResidentLiftSpeed then
+		startTornadoLift(resident, humanoid);
+	end;
+
+	if wind.Magnitude < 1 then return end;
+
+	local currentVelocity = rootPart.AssemblyLinearVelocity;
+	local blend = 1 - math.exp(-configuration.tornadoResidentResponse * deltaTime);
+	local targetVelocity = currentVelocity:Lerp(wind, blend);
+
+	rootPart:ApplyImpulse((targetVelocity - currentVelocity) * rootPart.AssemblyMass);
+end;
+
 local function applyWind(deltaTime)
 	local stormRunning = TyphoonSimulation.IsRunning();
+	local tornadoRunning = TornadoSimulation.IsRunning();
 
 	for _, resident in residents do
 		local model = resident.model;
@@ -3665,6 +3893,15 @@ local function applyWind(deltaTime)
 
 		if humanoid and rootPart then
 			updateFallSpeed(resident, humanoid, rootPart);
+		end;
+
+		if tornadoRunning then
+			if not resident.dead
+				and (resident.outside or (resident.shelter and resident.shelter.breached) or resident.tornadoCaught) then
+				pushTornadoResident(resident, deltaTime);
+			end;
+
+			continue;
 		end;
 
 		if not stormRunning then continue end;
