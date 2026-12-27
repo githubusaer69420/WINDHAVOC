@@ -1,0 +1,477 @@
+local TornadoSimulation = {};
+
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local players = game:GetService('Players');
+local tweenService = game:GetService('TweenService');
+
+local terrain = workspace:WaitForChild('Terrain');
+local player = players.LocalPlayer;
+
+local configuration = {
+	spawnPoint = Vector3.new(337.158, 46.375, 54.961),
+	intensityDuration = 50,
+	transitionDuration = 10,
+	skyDarkenDuration = 15,
+	skyRestoreDuration = 12,
+	cloudStormCover = 0.95,
+	cloudStormDensity = 0.8,
+	cloudStormColor = Color3.fromRGB(70, 74, 82),
+	cloudNormalCover = 0.45,
+	cloudNormalDensity = 0.5,
+	cloudNormalColor = Color3.fromRGB(255, 255, 255),
+	captureRadius = 75,
+	captureHeight = 90,
+	maxCapturedParts = 64,
+	orbitDuration = 4,
+	orbitRadiusMin = 6,
+	orbitRadiusMax = 22,
+	orbitSpeed = 48,
+	liftSpeed = 42,
+	releaseSpeed = 70,
+	releaseLiftSpeed = 80,
+	captureCooldown = 3,
+};
+
+local running = false;
+local clouds = nil;
+local restCloudState = nil;
+local activeCloudTween = nil;
+local tornadoPart = nil;
+local tornadoTransparencyValue = nil;
+local tornadoTransparencyConnection = nil;
+local tornadoTransparencyTween = nil;
+local tornadoIntensityConnection = nil;
+local tornadoEmitters = {};
+local capturedParts = setmetatable({}, {__mode = 'k'});
+local captureCooldowns = setmetatable({}, {__mode = 'k'});
+local tornadoAffectedParts = setmetatable({}, {__mode = 'k'});
+
+local function awaitTween(tween)
+	local completedEvent = Instance.new('BindableEvent');
+	local playbackState = nil;
+	local connection = tween.Completed:Connect(function(state)
+		playbackState = state;
+		completedEvent:Fire();
+	end);
+
+	tween:Play();
+
+	if not playbackState then
+		completedEvent.Event:Wait();
+	end;
+
+	connection:Disconnect();
+	completedEvent:Destroy();
+
+	return playbackState;
+end;
+
+local function prepareClouds()
+	clouds = terrain:FindFirstChildOfClass('Clouds');
+
+	if clouds then
+		restCloudState = {
+			Cover = clouds.Cover,
+			Density = clouds.Density,
+			Color = clouds.Color,
+			Enabled = clouds.Enabled,
+		};
+	else
+		clouds = Instance.new('Clouds');
+		clouds.Cover = configuration.cloudNormalCover;
+		clouds.Density = configuration.cloudNormalDensity;
+		clouds.Color = configuration.cloudNormalColor;
+		clouds.Parent = terrain;
+
+		restCloudState = {
+			Cover = configuration.cloudNormalCover,
+			Density = configuration.cloudNormalDensity,
+			Color = configuration.cloudNormalColor,
+			Enabled = true,
+		};
+	end;
+
+	clouds.Enabled = true;
+end;
+
+local function tweenClouds(state, duration)
+	if activeCloudTween then
+		activeCloudTween:Cancel();
+	end;
+
+	activeCloudTween = tweenService:Create(
+		clouds,
+		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Cover = state.Cover,
+			Density = state.Density,
+			Color = state.Color,
+		}
+	);
+
+	return activeCloudTween;
+end;
+
+local function applyTransparency(value)
+	if not tornadoTransparencyValue then return end;
+
+	tornadoTransparencyValue.Value = value;
+end;
+
+local function playTornadoTransition(position, transparency, duration)
+	if not tornadoPart or not tornadoPart.Parent or not tornadoTransparencyValue then return false end;
+
+	if tornadoTransparencyTween then
+		tornadoTransparencyTween:Cancel();
+		tornadoTransparencyTween = nil;
+	end;
+
+	local positionTween = tweenService:Create(
+		tornadoPart,
+		TweenInfo.new(duration, Enum.EasingStyle.Linear),
+		{Position = position}
+	);
+	local transparencyTween = tweenService:Create(
+		tornadoTransparencyValue,
+		TweenInfo.new(duration, Enum.EasingStyle.Linear),
+		{Value = transparency}
+	);
+	local completedEvent = Instance.new('BindableEvent');
+	local remaining = 2;
+	local allCompleted = true;
+	local finished = false;
+
+	tornadoTransparencyTween = transparencyTween;
+
+	local function onTweenCompleted(playbackState)
+		if playbackState ~= Enum.PlaybackState.Completed then
+			allCompleted = false;
+		end;
+
+		remaining -= 1;
+
+		if remaining == 0 then
+			finished = true;
+			completedEvent:Fire(allCompleted);
+		end;
+	end;
+
+	local positionConnection = positionTween.Completed:Connect(onTweenCompleted);
+	local transparencyConnection = transparencyTween.Completed:Connect(onTweenCompleted);
+
+	positionTween:Play();
+	transparencyTween:Play();
+
+	local success;
+
+	if finished then
+		success = allCompleted;
+	else
+		success = completedEvent.Event:Wait();
+	end;
+
+	positionConnection:Disconnect();
+	transparencyConnection:Disconnect();
+	completedEvent:Destroy();
+
+	if tornadoTransparencyTween == transparencyTween then
+		tornadoTransparencyTween = nil;
+	end;
+
+	return success and tornadoPart and tornadoPart.Parent ~= nil;
+end;
+
+local function createTornado()
+	local template = replicatedStorage:FindFirstChild('TORNADO');
+
+	if not template then
+		warn('TornadoSimulation: ReplicatedStorage.TORNADO was not found');
+
+		return false;
+	end;
+
+	if not template:IsA('BasePart') then
+		warn('TornadoSimulation: ReplicatedStorage.TORNADO must be a BasePart');
+
+		return false;
+	end;
+
+	tornadoPart = template:Clone();
+	tornadoPart.Anchored = true;
+	tornadoPart.CanCollide = false;
+	tornadoPart.CanTouch = false;
+	tornadoPart.Position = configuration.spawnPoint + Vector3.new(0, 100, 0);
+	tornadoPart.Parent = workspace;
+	tornadoEmitters = {};
+
+	for _, descendant in tornadoPart:GetDescendants() do
+		if descendant:IsA('ParticleEmitter') then
+			table.insert(tornadoEmitters, descendant);
+		end;
+	end;
+
+	tornadoTransparencyValue = Instance.new('NumberValue');
+	tornadoTransparencyValue.Value = 0.99;
+	tornadoTransparencyConnection = tornadoTransparencyValue.Changed:Connect(function(value)
+		local sequence = NumberSequence.new(value);
+
+		for _, emitter in tornadoEmitters do
+			if emitter.Parent then
+				emitter.Transparency = sequence;
+			end;
+		end;
+	end);
+
+	applyTransparency(0.99);
+
+	return true;
+end;
+
+local function releasePart(part, track, launch)
+	if track.Mover and track.Mover.Parent then
+		track.Mover:Destroy();
+	end;
+
+	capturedParts[part] = nil;
+	captureCooldowns[part] = os.clock() + configuration.captureCooldown;
+
+	if not launch or not part.Parent or not part:IsDescendantOf(workspace) then return end;
+
+	local offset = Vector3.new(
+		part.Position.X - configuration.spawnPoint.X,
+		0,
+		part.Position.Z - configuration.spawnPoint.Z
+	);
+	local tangent = offset.Magnitude > 0.001
+		and Vector3.new(-offset.Z, 0, offset.X).Unit
+		or Vector3.xAxis;
+
+	part.AssemblyLinearVelocity = tangent * configuration.releaseSpeed
+		+ Vector3.new(0, configuration.releaseLiftSpeed, 0);
+end;
+
+local function releaseAllParts()
+	for part, track in capturedParts do
+		releasePart(part, track, true);
+	end;
+end;
+
+local function updateCapturedParts()
+	local now = os.clock();
+	local activeCount = 0;
+
+	for part, track in capturedParts do
+		if not part.Parent or not part:IsDescendantOf(workspace) then
+			releasePart(part, track, false);
+
+			continue;
+		end;
+
+		local elapsed = now - track.StartedAt;
+
+		if elapsed >= configuration.orbitDuration then
+			releasePart(part, track, true);
+
+			continue;
+		end;
+
+		activeCount += 1;
+
+		local progress = elapsed / configuration.orbitDuration;
+		local angle = track.Angle + progress * math.pi * 4;
+		local target = configuration.spawnPoint + Vector3.new(
+			math.cos(angle) * track.Radius,
+			math.min(track.StartY + progress * 65, configuration.spawnPoint.Y + 80) - configuration.spawnPoint.Y,
+			math.sin(angle) * track.Radius
+		);
+		local tangent = Vector3.new(-math.sin(angle), 0, math.cos(angle));
+
+		track.Mover.Position = target;
+		part.AssemblyLinearVelocity = tangent * configuration.orbitSpeed
+			+ Vector3.new(0, configuration.liftSpeed, 0);
+	end;
+
+	if activeCount >= configuration.maxCapturedParts then return end;
+
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+	local debrisFolder = currentMap and currentMap:FindFirstChild('Debris');
+
+	if not debrisFolder then return end;
+
+	for _, part in debrisFolder:GetChildren() do
+		if activeCount >= configuration.maxCapturedParts then break end;
+		if not part:IsA('BasePart') or part.Anchored or not part:GetAttribute('DebrisType') then continue end;
+		if part:GetAttribute('Stuck') or capturedParts[part] then continue end;
+
+		local cooldownUntil = captureCooldowns[part];
+
+		if cooldownUntil and cooldownUntil > now then continue end;
+
+		local offset = part.Position - configuration.spawnPoint;
+		local horizontalDistance = Vector3.new(offset.X, 0, offset.Z).Magnitude;
+
+		if horizontalDistance > configuration.captureRadius
+			or math.abs(offset.Y) > configuration.captureHeight then
+			continue;
+		end;
+
+		local mover = Instance.new('BodyPosition');
+
+		mover.Name = 'TornadoCapture';
+		mover.MaxForce = Vector3.one * math.huge;
+		mover.P = 5000;
+		mover.D = 500;
+		mover.Parent = part;
+
+		capturedParts[part] = {
+			Mover = mover,
+			StartedAt = now,
+			Angle = math.atan2(offset.Z, offset.X),
+			Radius = math.clamp(horizontalDistance, configuration.orbitRadiusMin, configuration.orbitRadiusMax),
+			StartY = math.max(part.Position.Y, configuration.spawnPoint.Y),
+		};
+		part:SetAttribute('TornadoLifted', true);
+		tornadoAffectedParts[part] = true;
+
+		activeCount += 1;
+	end;
+end;
+
+local function runTornado()
+	prepareClouds();
+
+	local cloudTween = tweenClouds({
+		Cover = configuration.cloudStormCover,
+		Density = configuration.cloudStormDensity,
+		Color = configuration.cloudStormColor,
+	}, configuration.skyDarkenDuration);
+
+	if awaitTween(cloudTween) ~= Enum.PlaybackState.Completed then return end;
+	if not createTornado() then return end;
+	if not playTornadoTransition(configuration.spawnPoint, 0.87, configuration.transitionDuration) then return end;
+
+	local intensityTween = tweenService:Create(
+		tornadoTransparencyValue,
+		TweenInfo.new(configuration.intensityDuration, Enum.EasingStyle.Linear),
+		{Value = 0}
+	);
+	local intensityFinished = false;
+	local intensityConnection = intensityTween.Completed:Connect(function(state)
+		intensityFinished = state == Enum.PlaybackState.Completed;
+	end);
+	tornadoIntensityConnection = intensityConnection;
+	local intensityStartedAt = os.clock();
+
+	tornadoTransparencyTween = intensityTween;
+	intensityTween:Play();
+
+	while os.clock() - intensityStartedAt < configuration.intensityDuration do
+		updateCapturedParts();
+		task.wait(0.1);
+	end;
+
+	if not intensityFinished then
+		intensityTween.Completed:Wait();
+	end;
+
+	intensityConnection:Disconnect();
+	tornadoIntensityConnection = nil;
+
+	if tornadoTransparencyTween == intensityTween then
+		tornadoTransparencyTween = nil;
+	end;
+end;
+
+local function cleanupTornado()
+	releaseAllParts();
+
+	for part in tornadoAffectedParts do
+		if part.Parent then
+			part:SetAttribute('TornadoLifted', nil);
+		end;
+	end;
+
+	if tornadoIntensityConnection then
+		tornadoIntensityConnection:Disconnect();
+		tornadoIntensityConnection = nil;
+	end;
+
+	if tornadoTransparencyTween then
+		tornadoTransparencyTween:Cancel();
+		tornadoTransparencyTween = nil;
+	end;
+
+	if tornadoPart and tornadoPart.Parent then
+		playTornadoTransition(
+			configuration.spawnPoint + Vector3.new(0, 100, 0),
+			0.99,
+			configuration.transitionDuration
+		);
+
+		if tornadoPart and tornadoPart.Parent then
+			tornadoPart:Destroy();
+		end;
+	end;
+
+	if tornadoTransparencyTween then
+		tornadoTransparencyTween:Cancel();
+		tornadoTransparencyTween = nil;
+	end;
+
+	if tornadoTransparencyConnection then
+		tornadoTransparencyConnection:Disconnect();
+		tornadoTransparencyConnection = nil;
+	end;
+
+	if tornadoTransparencyValue then
+		tornadoTransparencyValue:Destroy();
+		tornadoTransparencyValue = nil;
+	end;
+
+	tornadoPart = nil;
+	table.clear(tornadoEmitters);
+	table.clear(capturedParts);
+	table.clear(captureCooldowns);
+	table.clear(tornadoAffectedParts);
+
+	if clouds and clouds.Parent and restCloudState then
+		local cloudTween = tweenClouds(restCloudState, configuration.skyRestoreDuration);
+
+		awaitTween(cloudTween);
+		clouds.Enabled = restCloudState.Enabled;
+	end;
+end;
+
+function TornadoSimulation.Start()
+	if running or (player and player:GetAttribute('TyphoonActive') == true) then return false end;
+
+	running = true;
+
+	if player then
+		player:SetAttribute('TornadoActive', true);
+	end;
+
+	task.spawn(function()
+		local success, message = pcall(runTornado);
+
+		if not success then
+			warn('TornadoSimulation: tornado failed ' .. tostring(message));
+		end;
+
+		local cleanupSuccess, cleanupMessage = pcall(cleanupTornado);
+
+		if not cleanupSuccess then
+			warn('TornadoSimulation: cleanup failed ' .. tostring(cleanupMessage));
+		end;
+
+		running = false;
+
+		if player then
+			player:SetAttribute('TornadoActive', false);
+		end;
+	end);
+
+	return true;
+end;
+
+return TornadoSimulation;

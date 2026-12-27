@@ -2,6 +2,7 @@ local players = game:GetService('Players');
 local replicatedStorage = game:GetService('ReplicatedStorage');
 
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
+local TornadoSimulation = require(replicatedStorage:WaitForChild('TornadoSimulation'));
 
 local startPlayEvent = replicatedStorage:WaitForChild('StartPlay');
 local returnToMenuEvent = replicatedStorage:WaitForChild('ReturnToMenu');
@@ -84,7 +85,9 @@ local function runCommand(command)
 	local started = false;
 
 	if command.Kind == 'tornado' then
-		started = TyphoonSimulation.StartTornado();
+		if TyphoonSimulation.IsRunning() then return end;
+
+		started = TornadoSimulation.Start();
 	elseif command.Kind == 'decimation' then
 		started = TyphoonSimulation.Decimate(command.Options);
 	else
