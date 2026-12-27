@@ -21,6 +21,7 @@ local lastPartCFrame = cameraPart.CFrame;
 local activeTouch = nil;
 local touchStartX = 0;
 local touchAxis = 0;
+local targetFieldOfView = nil;
 
 local configuration = {
 	speed = 130,
@@ -44,6 +45,10 @@ local configuration = {
 	tweenPositionEpsilon = 0.001,
 	tweenRotationEpsilon = 0.999999,
 	boundsSearchInterval = 0.5,
+	zoomMinFieldOfView = 30,
+	zoomMaxFieldOfView = 90,
+	zoomStep = 5,
+	zoomSmoothing = 10,
 };
 
 local keysHeld = {
@@ -223,6 +228,17 @@ local function updateBob(idle, deltaTime)
 	bobTime += deltaTime;
 end;
 
+local function updateZoom(deltaTime)
+	local camera = workspace.CurrentCamera;
+
+	if not camera then return end;
+
+	targetFieldOfView = targetFieldOfView or camera.FieldOfView;
+	local alpha = 1 - math.exp(-configuration.zoomSmoothing * deltaTime);
+
+	camera.FieldOfView += (targetFieldOfView - camera.FieldOfView) * alpha;
+end;
+
 local function updateCamera(deltaTime)
 	local tweened = isBeingTweened();
 
@@ -280,6 +296,7 @@ local function updateCamera(deltaTime)
 		end;
 	end;
 
+	updateZoom(deltaTime);
 	updateBob(direction == 0 and currentVelocity == 0 and not tweened, deltaTime);
 	lastPartCFrame = cameraPart.CFrame;
 	applyCamera();
@@ -341,6 +358,24 @@ inputBeganConnection = userInputService.InputBegan:Connect(function(input, proce
 end);
 
 inputChangedConnection = userInputService.InputChanged:Connect(function(input)
+	if movementEnabled
+		and input.UserInputType == Enum.UserInputType.MouseWheel
+		and userInputService:GetFocusedTextBox() == nil
+	then
+		local camera = workspace.CurrentCamera;
+
+		if camera then
+			targetFieldOfView = targetFieldOfView or camera.FieldOfView;
+			targetFieldOfView = math.clamp(
+				targetFieldOfView - input.Position.Z * configuration.zoomStep,
+				configuration.zoomMinFieldOfView,
+				configuration.zoomMaxFieldOfView
+			);
+		end;
+
+		return;
+	end;
+
 	if not activeTouch or input ~= activeTouch then return end;
 
 	local offset = input.Position.X - touchStartX;

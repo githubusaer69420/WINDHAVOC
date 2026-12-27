@@ -21,7 +21,7 @@ local configuration = {
 	residentFolderName = 'Residents',
 	stopPartName = 'NPCSTOP',
 	crossingStopPartName = 'NPCSTOP2',
-	crossingChanceDenominator = 5,
+	sidewalkCrowdThreshold = 2,
 	hatsFolderName = 'Hats',
 	npcCollisionGroup = 'NPCs',
 	npcScale = 1.1,
@@ -1516,6 +1516,29 @@ local function getStopTarget(rootPart, direction)
 	return rootPart.Position + direction * distance;
 end;
 
+local function getCrossingStop()
+	local stopPart = workspace:FindFirstChild(configuration.crossingStopPartName);
+
+	if stopPart and stopPart:IsA('BasePart') then
+		return stopPart;
+	end;
+
+	if not crossingStopWarningShown then
+		warn('Resident Handler: ' .. configuration.crossingStopPartName .. ' must be a BasePart in workspace; resident crossings are unavailable');
+		crossingStopWarningShown = true;
+	end;
+
+	return nil;
+end;
+
+local function isAtCrossingStop(rootPart, stopPart)
+	local localPosition = stopPart.CFrame:PointToObjectSpace(rootPart.Position);
+
+	return math.abs(localPosition.X) <= stopPart.Size.X / 2 + configuration.arriveDistance
+		and math.abs(localPosition.Z) <= stopPart.Size.Z / 2 + configuration.arriveDistance
+		and math.abs(localPosition.Y) <= stopPart.Size.Y / 2 + configuration.neighborHeightRange;
+end;
+
 local function walkForward(resident)
 	local humanoid, rootPart = getParts(resident);
 
@@ -1553,6 +1576,55 @@ local function getAxisPoint(resident, target, y)
 	local point = resident.stopPosition + along * distance;
 
 	return Vector3.new(point.X, y, point.Z);
+end;
+
+local function isSegmentCrowded(startPoint, endPoint, otherPositions)
+	local segment = flatten(endPoint - startPoint);
+	local steps = math.max(1, math.ceil(segment.Magnitude / configuration.personalSpace));
+
+	for step = 0, steps do
+		local sample = startPoint + segment * (step / steps);
+		local occupants = 0;
+
+		for _, position in otherPositions do
+			if flatDistance(position, sample) <= configuration.personalSpace then
+				occupants += 1;
+
+				if occupants >= configuration.sidewalkCrowdThreshold then
+					return true;
+				end;
+			end;
+		end;
+	end;
+
+	return false;
+end;
+
+local function isSidewalkCrowded(resident, destination)
+	local _, rootPart = getParts(resident);
+
+	if not rootPart then return false end;
+
+	local otherPositions = {};
+
+	for _, other in residents do
+		if other == resident or other.dead or not other.outside or other.home == resident.home then continue end;
+
+		local otherRoot = other.model and other.model.Parent and other.model:FindFirstChild('HumanoidRootPart');
+
+		if otherRoot and math.abs(otherRoot.Position.Y - rootPart.Position.Y) <= configuration.neighborHeightRange then
+			table.insert(otherPositions, otherRoot.Position);
+		end;
+	end;
+
+	if #otherPositions < configuration.sidewalkCrowdThreshold then
+		return false;
+	end;
+
+	local corner = getAxisPoint(resident, destination.frontPosition, rootPart.Position.Y);
+
+	return isSegmentCrowded(resident.stopPosition, corner, otherPositions)
+		or isSegmentCrowded(corner, destination.frontPosition, otherPositions);
 end;
 
 local walkAxisAlignedTo;
@@ -1633,6 +1705,30 @@ walkAxisAlignedTo = function(humanoid, rootPart, target)
 
 	return walkAxisSegment(humanoid, rootPart, corner)
 		and walkAxisSegment(humanoid, rootPart, targetPoint);
+end;
+
+local function beginCrossing(resident, stopPart)
+	local humanoid, rootPart = getParts(resident);
+
+	if not humanoid or not rootPart then return false end;
+
+	resident.crossing = true;
+
+	if not walkAxisAlignedTo(humanoid, rootPart, stopPart.Position) then
+		resident.crossing = false;
+
+		if not crossingRouteWarningShown then
+			warn('Resident Handler: unable to reach ' .. configuration.crossingStopPartName .. ' using the axis-aligned route; crossing cancelled');
+			crossingRouteWarningShown = true;
+		end;
+
+		return false;
+	end;
+
+	resident.stopPosition = rootPart.Position;
+	resident.axisDirection = Vector3.new(1, 0, 0);
+
+	return true;
 end;
 
 local function walkBackToStop(resident, humanoid, rootPart, frontPosition)
@@ -1866,7 +1962,7 @@ local function moveToShelter(resident, target)
 
 	local controller = target.controller;
 
-	if resident.followingGuardian and resident.followingGuardian.crossing then
+	if resident.crossing or resident.followingGuardian and resident.followingGuardian.crossing then
 		if not walkAxisAlignedTo(humanoid, rootPart, target.frontPosition) then
 			return false;
 		end;
@@ -1887,13 +1983,31 @@ local function moveToShelter(resident, target)
 
 	return true;
 end;
+local hasDependentChildren;
+
 local function runOuting(resident)
 	while true do
 		local options = getOptions(resident);
 
 		if #options == 0 then break end;
 
-		if not visitDestination(resident, options[random:NextInteger(1, #options)]) then break end;
+		local destination = options[random:NextInteger(1, #options)];
+		local crossed = resident.crossing;
+		local crowded = not resident.isChild and not crossed and isSidewalkCrowded(resident, destination);
+
+		if crowded then
+			local crossingStop = getCrossingStop();
+
+			if not crossingStop or not beginCrossing(resident, crossingStop) then
+				break;
+			end;
+
+			crossed = true;
+		end;
+
+		if hasDependentChildren(resident) and not crossed then break end;
+
+		if not visitDestination(resident, destination) then break end;
 
 		local anotherDestinationChance = resident.isChild and resident.childMode == 'independent'
 			and configuration.independentChildDestinationChance
@@ -1928,7 +2042,7 @@ local function getLivingGuardians(resident)
 	return guardians;
 end;
 
-local function hasDependentChildren(resident)
+hasDependentChildren = function(resident)
 	for _, child in resident.children or {} do
 		if not child.dead and child.childMode == 'dependent' then
 			return true;
@@ -2035,52 +2149,11 @@ local function runRoutine(resident)
 
 		spawnNpc(resident);
 
-		local crossingStop = nil;
-
-		if not resident.isChild and random:NextInteger(1, configuration.crossingChanceDenominator) == 1 then
-			crossingStop = workspace:FindFirstChild(configuration.crossingStopPartName);
-
-			if crossingStop and not crossingStop:IsA('BasePart') then
-				crossingStop = nil;
-			end;
-
-			if not crossingStop and not crossingStopWarningShown then
-				warn('Resident Handler: ' .. configuration.crossingStopPartName .. ' must be a BasePart in workspace; resident crossings are unavailable');
-				crossingStopWarningShown = true;
-			end;
-		end;
-
-		if hasDependentChildren(resident) and not crossingStop then
-			continue;
-		end;
-
-		resident.crossing = crossingStop ~= nil;
+		resident.crossing = false;
 
 		if not exitShelter(resident) then return end;
 
 		walkForward(resident);
-
-		if crossingStop then
-			local humanoid, rootPart = getParts(resident);
-
-			if humanoid and rootPart then
-				if not walkAxisAlignedTo(humanoid, rootPart, crossingStop.Position) then
-					resident.crossing = false;
-
-					if not crossingRouteWarningShown then
-						warn('Resident Handler: unable to reach ' .. configuration.crossingStopPartName .. ' using the axis-aligned route; crossing cancelled');
-						crossingRouteWarningShown = true;
-					end;
-
-					goHome(resident);
-
-					continue;
-				end;
-
-				resident.stopPosition = rootPart.Position;
-				resident.axisDirection = Vector3.new(1, 0, 0);
-			end;
-		end;
 
 		runOuting(resident);
 		resident.crossing = false;
@@ -2170,6 +2243,21 @@ local function seekShelter(resident, target)
 	resident.roamTarget = nil;
 	resident.exploring = false;
 	resident.retreating = true;
+	local previousCrossing = resident.crossing;
+
+	if not resident.isChild and not resident.crossing then
+		local stopPart = workspace:FindFirstChild(configuration.crossingStopPartName);
+		local rootPart = resident.model and resident.model.Parent and resident.model:FindFirstChild('HumanoidRootPart');
+
+		if stopPart and stopPart:IsA('BasePart') and rootPart and isAtCrossingStop(rootPart, stopPart) then
+			if not beginCrossing(resident, stopPart) then
+				resident.retreating = false;
+				resident.relocating = false;
+
+				return;
+			end;
+		end;
+	end;
 
 	moveToShelter(resident, target);
 
@@ -2193,6 +2281,8 @@ local function seekShelter(resident, target)
 		roamInStructureFor(resident, shelter.structure, shelter.floorY, configuration.stormCheckInterval, shelter.insidePosition);
 		task.wait();
 	end;
+
+	resident.crossing = previousCrossing;
 end;
 
 local function cancelThread(resident)
