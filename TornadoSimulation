@@ -11,10 +11,12 @@ local player = players.LocalPlayer;
 
 local configuration = {
 	spawnPoint = Vector3.new(109.55, 27.45, 49.65),
-	intensityDuration = 50,
+	intensityDuration = 90,
 	transitionDuration = 10,
 	dissipationShrinkDuration = 8,
-	maximumSizeScale = 2,
+	maximumSizeScale = 5,
+	startDelay = 15,
+	cloudLeadTime = 10,
 	skyDarkenDuration = 15,
 	skyRestoreDuration = 12,
 	cloudStormCover = 0.95,
@@ -73,6 +75,11 @@ local destructionTargets = {};
 local tornadoCenter = configuration.spawnPoint;
 local tornadoPathPosition = configuration.spawnPoint;
 local tornadoDirection = Vector3.xAxis;
+local currentPhase = 'Idle';
+
+local function setPhase(phase)
+	currentPhase = phase;
+end;
 
 local function awaitTween(tween, duringTween)
 	local completedEvent = Instance.new('BindableEvent');
@@ -532,6 +539,8 @@ local function damageNearbyStructures(intensity)
 end;
 
 local function runTornado()
+	task.wait(math.max(configuration.startDelay - configuration.cloudLeadTime, 0));
+	setPhase('Tornado Formation');
 	prepareClouds();
 
 	local cloudTween = tweenClouds({
@@ -562,6 +571,7 @@ local function runTornado()
 	local initialWander = math.noise(0, movementSeed, 10);
 
 	tornadoTransparencyTween = intensityTween;
+	setPhase('Tornado Intensification');
 	tornadoMovementConnection = runService.Heartbeat:Connect(function(deltaTime)
 		movementElapsed += deltaTime;
 		local growthProgress = math.clamp(movementElapsed / configuration.intensityDuration, 0, 1);
@@ -624,6 +634,7 @@ local function runTornado()
 end;
 
 local function cleanupTornado()
+	setPhase('Tornado Dissipation');
 	releaseAllParts();
 
 	for part in tornadoAffectedParts do
@@ -657,7 +668,7 @@ local function cleanupTornado()
 		awaitTween(shrinkTween);
 
 		playTornadoTransition(
-			getCenterForSize(configuration.spawnPoint + Vector3.new(0, 100, 0), Vector3.one),
+			getCenterForSize(tornadoPathPosition + Vector3.new(0, 100, 0), Vector3.one),
 			0.99,
 			configuration.transitionDuration
 		);
@@ -705,6 +716,7 @@ function TornadoSimulation.Start()
 	if running or (player and player:GetAttribute('TyphoonActive') == true) then return false end;
 
 	running = true;
+	setPhase('Tornado Disturbance Developing');
 
 	if player then
 		player:SetAttribute('TornadoActive', true);
@@ -728,9 +740,19 @@ function TornadoSimulation.Start()
 		if player then
 			player:SetAttribute('TornadoActive', false);
 		end;
+
+		setPhase('Idle');
 	end);
 
 	return true;
+end;
+
+function TornadoSimulation.GetPhase()
+	return currentPhase;
+end;
+
+function TornadoSimulation.IsRunning()
+	return running;
 end;
 
 TornadoSimulation.configuration = configuration;
