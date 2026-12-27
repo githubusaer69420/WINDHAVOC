@@ -265,86 +265,81 @@ local function getDebrisVelocity(position)
 	return velocity * configuration.windToStuds;
 end;
 
-local function getBorderBounds()
+local function getBorderQueries()
 	local border = workspace:FindFirstChild('Border');
 
 	if not border then
-		warn('TornadoSimulation: workspace.Border was not found; tornado movement is uncapped');
+		warn('TornadoSimulation: workspace.Border was not found; tornado movement will not be redirected');
 
 		return nil;
 	end;
 
-	if border:IsA('BasePart') then
-		return border.CFrame, border.Size;
-	end;
+	local overlapParams = OverlapParams.new();
 
-	if border:IsA('Model') then
-		return border:GetBoundingBox();
-	end;
+	overlapParams.FilterType = Enum.RaycastFilterType.Include;
+	overlapParams.FilterDescendantsInstances = {border};
+	overlapParams.RespectCanCollide = true;
+	overlapParams.MaxParts = 1;
 
-	warn('TornadoSimulation: workspace.Border must be a BasePart or Model; tornado movement is uncapped');
+	local castParams = RaycastParams.new();
 
-	return nil;
+	castParams.FilterType = Enum.RaycastFilterType.Include;
+	castParams.FilterDescendantsInstances = {border};
+	castParams.RespectCanCollide = true;
+
+	return overlapParams, castParams;
 end;
 
-local function getBorderPosition(position, borderCFrame)
-	return borderCFrame:PointToObjectSpace(position);
+local function tornadoIntersectsBorder(position, size, rotation, overlapParams)
+	if not overlapParams then return false end;
+
+	return #workspace:GetPartBoundsInBox(CFrame.new(position) * rotation, size, overlapParams) > 0;
 end;
 
-local function getBorderLimits(borderCFrame, borderSize)
-	local localRight = borderCFrame.RightVector;
-	local localLook = borderCFrame.LookVector;
-	local tornadoRight = tornadoPart and tornadoPart.CFrame.RightVector or Vector3.xAxis;
-	local tornadoLook = tornadoPart and tornadoPart.CFrame.LookVector or Vector3.zAxis;
-	local footprintX = tornadoPart and (
-		math.abs(tornadoRight:Dot(localRight)) * tornadoPart.Size.X / 2
-			+ math.abs(tornadoLook:Dot(localRight)) * tornadoPart.Size.Z / 2
-	) or 0;
-	local footprintZ = tornadoPart and (
-		math.abs(tornadoRight:Dot(localLook)) * tornadoPart.Size.X / 2
-			+ math.abs(tornadoLook:Dot(localLook)) * tornadoPart.Size.Z / 2
-	) or 0;
+local function tornadoPathHitsBorder(startPosition, endPosition, size, rotation, castParams)
+	if not castParams then return false end;
 
-	return math.max(borderSize.X / 2 - footprintX, 0), math.max(borderSize.Z / 2 - footprintZ, 0);
+	local displacement = endPosition - startPosition;
+
+	if displacement.Magnitude < 0.001 then return false end;
+
+	return workspace:Blockcast(CFrame.new(startPosition) * rotation, size, displacement, castParams) ~= nil;
 end;
 
-local function isBeyondBorder(position, borderCFrame, borderSize)
-	if not borderCFrame or not borderSize then return false end;
+local function findSafeTornadoDirection(position, preferredDirection, size, rotation, overlapParams, castParams)
+	local direction = flatten(preferredDirection);
 
-	local localPosition = getBorderPosition(position, borderCFrame);
-	local limitX, limitZ = getBorderLimits(borderCFrame, borderSize);
-
-	return math.abs(localPosition.X) > limitX or math.abs(localPosition.Z) > limitZ;
-end;
-
-local function redirectAtBorder(position, direction, borderCFrame, borderSize)
-	if not borderCFrame or not borderSize then return direction end;
-
-	local localPosition = getBorderPosition(position, borderCFrame);
-	local localDirection = borderCFrame:VectorToObjectSpace(direction);
-	local limitX, limitZ = getBorderLimits(borderCFrame, borderSize);
-
-	if localPosition.X > limitX then
-		localDirection = Vector3.new(-math.abs(localDirection.X), 0, localDirection.Z);
-	elseif localPosition.X < -limitX then
-		localDirection = Vector3.new(math.abs(localDirection.X), 0, localDirection.Z);
+	if direction.Magnitude < 0.001 then
+		direction = Vector3.xAxis;
+	else
+		direction = direction.Unit;
 	end;
 
-	if localPosition.Z > limitZ then
-		localDirection = Vector3.new(localDirection.X, 0, -math.abs(localDirection.Z));
-	elseif localPosition.Z < -limitZ then
-		localDirection = Vector3.new(localDirection.X, 0, math.abs(localDirection.Z));
+	local searchDistance = math.max(size.X, size.Z) * 0.75 + 12;
+
+	for distanceScale = 1, 8, 1 do
+		local distance = searchDistance * distanceScale;
+
+		for angleStep = 0, 15, 1 do
+			local angle = 0;
+
+			if angleStep > 0 then
+				local angleMagnitude = math.ceil(angleStep / 2) * math.pi / 8;
+
+				angle = angleStep % 2 == 0 and angleMagnitude or -angleMagnitude;
+			end;
+
+			local candidateDirection = CFrame.fromAxisAngle(Vector3.yAxis, angle):VectorToWorldSpace(direction).Unit;
+			local candidatePosition = position + candidateDirection * distance;
+
+			if not tornadoIntersectsBorder(candidatePosition, size, rotation, overlapParams)
+				and not tornadoPathHitsBorder(position, candidatePosition, size, rotation, castParams) then
+				return candidateDirection;
+			end;
+		end;
 	end;
 
-	if localDirection.Magnitude < 0.001 then
-		localDirection = Vector3.new(-localPosition.X, 0, -localPosition.Z);
-	end;
-
-	if localDirection.Magnitude < 0.001 then
-		return direction;
-	end;
-
-	return borderCFrame:VectorToWorldSpace(localDirection.Unit).Unit;
+	return -direction;
 end;
 
 local function prepareClouds()
@@ -697,7 +692,7 @@ local function runTornado()
 	local nextScanTime = 0;
 	local lastCenter = configuration.spawnPoint;
 	local pathOrigin = configuration.spawnPoint;
-	local borderCFrame, borderSize = getBorderBounds();
+	local borderOverlapParams, borderCastParams = getBorderQueries();
 
 	while elapsed < duration do
 		local deltaTime = math.min(runService.Heartbeat:Wait(), 0.1);
@@ -726,9 +721,25 @@ local function runTornado()
 			+ forward * travelled
 			+ sideDirection * (wander + lateTurn)
 			+ wobble;
+		local predictedSizeScale = 1 + state.width * (math.max(configuration.maximumSizeScale, 1) - 1);
+		local predictedSize = Vector3.new(
+			tornadoBaseSize.X * predictedSizeScale,
+			tornadoBaseSize.Y,
+			tornadoBaseSize.Z * predictedSizeScale
+		);
+		local predictedRotation = tornadoPart.CFrame.Rotation;
 
-		if isBeyondBorder(proposedCenter, borderCFrame, borderSize) then
-			forward = redirectAtBorder(proposedCenter, forward, borderCFrame, borderSize);
+		if tornadoIntersectsBorder(tornadoCenter, predictedSize, predictedRotation, borderOverlapParams)
+			or tornadoIntersectsBorder(proposedCenter, predictedSize, predictedRotation, borderOverlapParams)
+			or tornadoPathHitsBorder(tornadoCenter, proposedCenter, predictedSize, predictedRotation, borderCastParams) then
+			forward = findSafeTornadoDirection(
+				tornadoCenter,
+				forward,
+				predictedSize,
+				predictedRotation,
+				borderOverlapParams,
+				borderCastParams
+			);
 			sideDirection = Vector3.new(-forward.Z, 0, forward.X);
 			travelled = speed * deltaTime;
 			wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
