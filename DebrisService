@@ -7,10 +7,12 @@ local random = Random.new();
 
 local windProvider = nil;
 local velocityOverride = nil;
-local players = game:GetService('Players');
+local settleTracked = {};
+local settleScanInterval = 0.5;
 
 DebrisService.configuration = {
-	allowDebugPrints = true,
+	allowDebugPrints = false,
+	keepDebris = true,
 	shardMinShrink = 0.7,
 	shardMaxShrink = 0.95,
 	shardVelocitySpread = 120,
@@ -23,6 +25,10 @@ DebrisService.configuration = {
 	cleanupAttribute = 'DebrisCleanup',
 	defaultQuality = 'Medium',
 	defaultCleanup = 'Normal',
+	settleSpeed = 2,
+	settleSpin = 2,
+	settleTime = 1.5,
+	anchorSettled = true,
 	shardQualityPresets = {
 		Low = {
 			Grid = 1,
@@ -37,18 +43,19 @@ DebrisService.configuration = {
 	cleanupPresets = {
 		Fast = {
 			ShardLifetime = 4,
-			DebrisLifetime = 30,
+			DebrisLifetime = 15,
 		},
 		Normal = {
 			ShardLifetime = 10,
-			DebrisLifetime = 120,
+			DebrisLifetime = 60,
 		},
 		Slow = {
 			ShardLifetime = 25,
-			DebrisLifetime = 300,
+			DebrisLifetime = 150,
 		},
 	},
 	chunkCategories = {
+		'Roof'
 	},
 	chunkMinSize = 6,
 	chunkTargetSize = 4,
@@ -126,6 +133,7 @@ local function getDebrisFolder()
 end;
 
 local function scheduleCleanup(instance, lifetime)
+	if DebrisService.configuration.keepDebris then return end;
 	if lifetime == nil or lifetime == math.huge then return end;
 
 	task.delay(lifetime, function()
@@ -134,6 +142,98 @@ local function scheduleCleanup(instance, lifetime)
 		end;
 	end);
 end;
+
+local activeDebris = {};
+
+local budget = {
+	maxActive = 200,
+	maxActiveTime = 8,
+	restSpeed = 3,
+	restChecks = 3,
+	checkInterval = 0.25,
+};
+
+local function trackDebris(part)
+	part.CollisionGroup = 'Debris';
+	part.CanTouch = false;
+	part.CastShadow = false;
+	
+	local size = part.Size;
+
+	if math.max(size.X, size.Y, size.Z) < 3 then
+		part.CanCollide = false;
+	end;
+
+	table.insert(activeDebris, {
+		Part = part,
+		Born = os.clock(),
+		RestCount = 0,
+	});
+end;
+
+task.spawn(function()
+	while true do
+		task.wait(budget.checkInterval);
+
+		local now = os.clock();
+		local excess = #activeDebris - budget.maxActive;
+		local kept = {};
+
+		for index, entry in activeDebris do
+			local part = entry.Part;
+
+			if not part.Parent or part.Anchored then
+				continue;
+			end;
+
+			if part.AssemblyLinearVelocity.Magnitude < budget.restSpeed then
+				entry.RestCount += 1;
+			else
+				entry.RestCount = 0;
+			end;
+
+			if entry.RestCount >= budget.restChecks then
+				part.Anchored = true;
+			elseif index <= excess or now - entry.Born >= budget.maxActiveTime then
+				part:Destroy();
+			else
+				table.insert(kept, entry);
+			end;
+		end;
+
+		activeDebris = kept;
+	end;
+end);
+
+task.spawn(function()
+	while true do
+		task.wait(settleScanInterval);
+
+		local configuration = DebrisService.configuration;
+
+		for part, stillTime in settleTracked do
+			if not part.Parent or part.Anchored then
+				settleTracked[part] = nil;
+			elseif part.AssemblyLinearVelocity.Magnitude < configuration.settleSpeed and part.AssemblyAngularVelocity.Magnitude < configuration.settleSpin then
+				stillTime += settleScanInterval;
+
+				if stillTime >= configuration.settleTime then
+					part.CanTouch = false;
+
+					if configuration.anchorSettled then
+						part.Anchored = true;
+					end;
+
+					settleTracked[part] = nil;
+				else
+					settleTracked[part] = stillTime;
+				end;
+			else
+				settleTracked[part] = 0;
+			end;
+		end;
+	end;
+end);
 
 function DebrisService.SetWindProvider(provider)
 	windProvider = provider;
@@ -180,7 +280,6 @@ local function launchShard(shard, velocityScale)
 	);
 
 	debris:AddItem(bodyVelocity, configuration.pushDuration);
-	scheduleCleanup(bodyVelocity, configuration.pushDuration);
 
 	bodyVelocity.Parent = shard;
 
@@ -232,6 +331,7 @@ local function shatterGlass(glassPart)
 	local cellB = lengthB / grid;
 
 	local baseCFrame = CFrame.fromMatrix(originCFrame.Position, axisVectors[thinAxis], axisVectors[axisA]);
+	local folder = getDebrisFolder();
 
 	local shardCount = 0;
 
@@ -271,12 +371,13 @@ local function shatterGlass(glassPart)
 						math.rad(random:NextNumber(-configuration.shardTilt, configuration.shardTilt))
 					);
 
-				shard.Parent = getDebrisFolder();
+				shard.Parent = folder;
 				shard:SetAttribute('DebrisType', 'Glass');
 
 				scheduleCleanup(shard, cleanup.ShardLifetime);
 
 				launchShard(shard);
+				trackDebris(shard);
 
 				shardCount += 1;
 			end;
@@ -372,6 +473,7 @@ local function shatterIntoChunks(physicalPart)
 				scheduleCleanup(chunk, lifetime);
 
 				launchShard(chunk, configuration.chunkVelocityScale);
+				trackDebris(chunk);
 
 				chunkCount += 1;
 			end;
@@ -435,7 +537,6 @@ function DebrisService.LaunchPart(physicalPart)
 
 	local category = physicalPart.Parent and physicalPart.Parent.Name;
 
-	-- cut the part loose from the structure (welds, motors, constraints)
 	for _, joint in physicalPart:GetJoints() do
 		joint:Destroy();
 	end;
@@ -456,6 +557,7 @@ function DebrisService.LaunchPart(physicalPart)
 	scheduleCleanup(physicalPart, getCleanupPreset().DebrisLifetime);
 
 	DebrisService.RunVelocity(physicalPart);
+	trackDebris(physicalPart);
 
 	local configuration = DebrisService.configuration;
 
@@ -510,6 +612,7 @@ function DebrisService.DestroyPart(physicalPart)
 	scheduleCleanup(debrisPart, getCleanupPreset().DebrisLifetime);
 
 	DebrisService.RunVelocity(debrisPart);
+	trackDebris(debrisPart);
 
 	return debrisPart;
 end;
