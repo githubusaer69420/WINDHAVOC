@@ -1,5 +1,4 @@
-local GameData = {}
-
+local GameData = {};
 
 GameData.Packs = {
 	{
@@ -43,7 +42,7 @@ GameData.Packs = {
 GameData.Maps = {
 	{
 		Id = 'TheHamlet',
-		Name = 'Willowmere',
+		Name = 'Miller\'s Crossing',
 		Default = true,
 		Price = 0,
 		Houses = 5,
@@ -52,12 +51,12 @@ GameData.Maps = {
 		Features = {
 			PowerPoles = true,
 		},
-		Description = 'A handful of homes and just one grocery store. Nothing here is built to last.',
+		Description = 'A quiet roadside community of five homes and a single grocery store, strung along one stretch of power line. There is nowhere sturdier to run to.',
 		Image = 105977065708826,
 	},
 	{
 		Id = 'TheVillage',
-		Name = 'Applewick',
+		Name = 'Cedar Grove',
 		Price = 200,
 		Houses = 6,
 		Schools = 1,
@@ -66,12 +65,12 @@ GameData.Maps = {
 			WaterTanks = 1,
 			PowerPoles = true,
 		},
-		Description = 'A small village with the first introduction to the school.',
+		Description = 'A close-knit village of six homes, a grocery store and an elementary school, with a water tank standing over it all.',
 		Image = 85325593029913,
 	},
 	{
 		Id = 'TheTown',
-		Name = 'Briarfield',
+		Name = 'Fairfield',
 		Price = 400,
 		Houses = 8,
 		Schools = 1,
@@ -80,12 +79,12 @@ GameData.Maps = {
 			WaterTanks = 2,
 			PowerPoles = true,
 		},
-		Description = 'A growing town with tons of houses and just enough for occupants.',
+		Description = 'A growing town of eight homes, a school and a grocery store, served by two water tanks.',
 		Image = 91689389488737,
 	},
 	{
 		Id = 'TheSmallCity',
-		Name = 'Westhaven',
+		Name = 'Harbor Point',
 		Price = 800,
 		Houses = 10,
 		Schools = 1,
@@ -95,12 +94,12 @@ GameData.Maps = {
 			IceCreamShops = 1,
 			PowerFacilities = 1,
 		},
-		Description = 'A small city with plenty of houses, a school, and twin stores for double the need.',
+		Description = 'A small city with ten homes, a school, two grocery stores, an ice cream shop and its own power facility.',
 		Image = 135701363071381,
 	},
 	{
 		Id = 'TheCity',
-		Name = 'Greyford',
+		Name = 'Ashford',
 		Price = 1500,
 		Houses = 14,
 		Schools = 2,
@@ -110,12 +109,12 @@ GameData.Maps = {
 			IceCreamShops = 1,
 			PowerFacilities = 1,
 		},
-		Description = 'A whole city with multiple houses, twin schools for more learning, and quadruple the amount of stores for four times the need.',
+		Description = 'A busy city of fourteen homes, two schools and four grocery stores, where one damaged power facility can be felt on every block.',
 		Image = 96228559401858,
 	},
 	{
 		Id = 'TheLargeCity',
-		Name = 'Kingsport',
+		Name = 'Port Sterling',
 		Price = 2500,
 		Houses = 20,
 		Schools = 3,
@@ -125,13 +124,13 @@ GameData.Maps = {
 			IceCreamShops = 1,
 			PowerFacilities = 1,
 		},
-		Description = 'A large city with a huge amount of houses, three schools for even more learning, and six stores for more need.',
+		Description = 'A large port city with twenty homes, three schools and six grocery stores packed into dense neighborhoods.',
 		Image = 0,
-		ComingSoon = true;
+		ComingSoon = true,
 	},
 	{
 		Id = 'TheMetropolis',
-		Name = 'Bellweather',
+		Name = 'Grand Harbor',
 		Price = 5000,
 		Houses = 28,
 		Schools = 5,
@@ -141,13 +140,13 @@ GameData.Maps = {
 			IceCreamShops = 1,
 			PowerFacilities = 1,
 		},
-		Description = 'A metropolis with a large amount of houses, ten schools for more learning, and ten stores for even more need.',
+		Description = 'A sprawling metropolis of twenty-eight homes, five schools and ten grocery stores, with far more to protect and far more to lose.',
 		Image = 0,
-		ComingSoon = true;
+		ComingSoon = true,
 	},
 	{
 		Id = 'TheMegalopolis',
-		Name = 'New Avalon',
+		Name = 'Eastport Metro',
 		Price = 15000,
 		Houses = 40,
 		Schools = 8,
@@ -157,77 +156,78 @@ GameData.Maps = {
 			IceCreamShops = 1,
 			PowerFacilities = 1,
 		},
-		Description = 'A megalopolis, a tremendous amount of houses weighing in at fourty, eight schools, and sixteen stores.',
+		Description = 'An entire urban region of forty homes, eight schools and sixteen grocery stores, where one city runs straight into the next.',
 		Image = 0,
-		ComingSoon = true;
+		ComingSoon = true,
 	},
-}
+};
 
 GameData.MapProfiles = {
 	TheHamlet = {
-		Name = 'Willowmere',
-		Place = 'Willowmere',
-		Settlement = 'willowmere',
-		Folk = 'Willowmere locals',
-		Residents = 'a few dozen people',
-		Landmarks = 'its houses and one store',
+		Name = 'Miller\'s Crossing',
+		Place = 'Miller\'s Crossing',
+		Settlement = 'Miller\'s Crossing',
+		Folk = 'Miller\'s Crossing Residents',
+		Residents = 'the few residents',
+		Landmarks = 'its five homes and lone grocery store',
 	},
 	TheVillage = {
-		Name = 'Applewick',
-		Place = 'Applewick',
-		Settlement = 'applewick',
-		Folk = 'Applewick locals',
-		Residents = 'a few people, and its school',
+		Name = 'Cedar Grove',
+		Place = 'Cedar Grove',
+		Settlement = 'Cedar Grove',
+		Folk = 'Cedar Grove Residents',
+		Residents = 'residents',
+		Landmarks = 'its elementary school and grocery store',
 	},
 	TheTown = {
-		Name = 'Briarfield',
-		Place = 'Briarfield',
-		Settlement = 'briarfield',
-		Folk = 'Briarfield locals',
-		Residents = 'plenty of residents',
-		Landmarks = 'its main street, and its school',
+		Name = 'Fairfield',
+		Place = 'Fairfield',
+		Settlement = 'Fairfield',
+		Folk = 'Fairfield Residents',
+		Residents = 'residents',
+		Landmarks = 'its main street and school',
 	},
 	TheSmallCity = {
-		Name = 'Westhaven',
-		Place = 'Westhaven',
-		Settlement = 'westhaven',
-		Folk = 'Westhaven locals',
-		Residents = 'tons of residents',
-		Landmarks = 'its school and plenty of houses',
+		Name = 'Harbor Point',
+		Place = 'Harbor Point',
+		Settlement = 'Harbor Point',
+		Folk = 'Harbor Point Residents',
+		Residents = 'thousands of residents',
+		Landmarks = 'its school, stores and power facility',
 	},
 	TheCity = {
-		Name = 'Greyford',
-		Place = 'Greyford',
-		Settlement = 'greyford',
-		Folk = 'Greyford residents',
-		Residents = 'large amount of residents',
-		Landmarks = 'its crowded downtown, its two schools and its busy streets',
+		Name = 'Ashford',
+		Place = 'Ashford',
+		Settlement = 'Ashford',
+		Folk = 'Ashford Residents',
+		Residents = 'tens of thousands of residents',
+		Landmarks = 'its crowded downtown and two schools',
 	},
 	TheLargeCity = {
-		Name = 'Kingsport',
-		Place = 'Kingsport',
-		Settlement = 'kingsport',
-		Folk = 'Kingsport residents',
-		Residents = 'huge amount of residents',
-		Landmarks = 'its sprawling places, its schools and its busy streets',
+		Name = 'Port Sterling',
+		Place = 'Port Sterling',
+		Settlement = 'Port Sterling',
+		Folk = 'Port Sterling Residents',
+		Residents = 'hundreds of thousands of residents',
+		Landmarks = 'its busy downtown, schools and neighborhoods',
 	},
 	TheMetropolis = {
-		Name = 'Bellweather',
-		Place = 'Bellweather',
-		Settlement = 'bellweather',
-		Folk = 'Bellweather residents',
-		Residents = 'tremendous amount of residents',
-		Landmarks = 'crowded suburbs and busy places',
+		Name = 'Grand Harbor',
+		Place = 'Grand Harbor',
+		Settlement = 'Grand Harbor',
+		Folk = 'Grand Harbor Residents',
+		Residents = 'millions of residents',
+		Landmarks = 'its crowded districts and suburbs',
 	},
 	TheMegalopolis = {
-		Name = 'New Avalon',
-		Place = 'New Avalon',
-		Settlement = 'new avalon',
-		Folk = 'New Avalon residents',
-		Residents = 'very tremendous amount of residents',
-		Landmarks = 'its endless residents, vast housing and sprawling places',
+		Name = 'Eastport Metro',
+		Place = 'Eastport Metro',
+		Settlement = 'Eastport Metro',
+		Folk = 'Eastport Metro Residents',
+		Residents = 'millions of residents',
+		Landmarks = 'its connected cities and endless neighborhoods',
 	},
-}
+};
 
 GameData.DefaultMapProfile = {
 	Name = 'Unknown District',
@@ -236,617 +236,900 @@ GameData.DefaultMapProfile = {
 	Folk = 'Locals',
 	Residents = 'local residents',
 	Landmarks = 'its homes and its shops',
-}
+};
 
 GameData.ResidentThoughts = {
 	homeIdle = {
-		"I've been meaning to fix that loose board for about a week now.",
-		"Did I leave the kettle on? No, I don't think I even used it.",
-		"I should make a proper list before I forget everything again.",
-		"{housemate} said they'd tidy up. I'm starting to think that meant next month.",
-		"It's nice having a quiet morning for once.",
-		"I wonder if the shop has any decent bread left.",
-		"Right. I'll get up in a minute. Just one more minute.",
-		"I really ought to open a window in here.",
-		"What was I supposed to do today? There was definitely something.",
-		"I hope {housemate} remembered to pick up the things we needed.",
+		"I keep saying I'll fix that loose board. Maybe this weekend.",
+		"Did I pay the power bill? I should check before I forget.",
+		"There's laundry to fold. It can wait ten more minutes.",
+		"We're low on rice. I'll add it to the list.",
+		"{housemate} said they'd wash the dishes. I'll give it another hour.",
+		"It's quiet for once. I'm not going to complain.",
+		"I should open a window. It's getting stuffy in here.",
+		"What should we have for dinner tonight?",
+		"I need to get to bed earlier. I say that every day.",
+		"I hope {housemate} remembered to pick up what we needed.",
 	},
 
 	walkingOut = {
-		"Keys, wallet... I think that's everything. Wait, my phone.",
-		"Should've brought a jacket. It looked warmer from inside.",
-		"I'll take the usual way. No point making a whole expedition out of it.",
-		"Now, what was that errand I promised I'd do?",
-		"Maybe I'll pop into the shop while I'm out.",
-		"I said I'd only be gone ten minutes. Let's see how that goes.",
-		"Forgot to tell {housemate} where I was going. Oh well, they'll figure it out.",
+		"Keys, wallet, phone. Okay, good.",
+		"It's warmer out than I expected.",
+		"If I go now, I should be back before lunch.",
+		"Did I lock the door? Yes. I think so.",
+		"I need to remember what I came out for this time.",
+		"I should have told {housemate} when I'd be back.",
+		"Quick errand, then straight home.",
 	},
 
 	walkingBack = {
-		"Right, that's one thing off the list.",
-		"I should've taken the shorter road. My feet are reminding me now.",
-		"I wonder if {housemate} has got home yet.",
-		"At least I've got what I went out for.",
-		"Maybe I should've picked up something for dinner, too.",
-		"Home sounds pretty good right about now.",
+		"That took longer than it should have.",
+		"My feet are sore. I'm sitting down as soon as I get in.",
+		"I hope {housemate} is home already.",
+		"Did I get everything? Too late to go back now.",
+		"I should start on dinner when I get in.",
+		"Almost home.",
 	},
 
 	goingToSchool = {
-		"I haven't been back here in ages. Wonder if it still looks the same.",
-		"Funny. I used to complain about coming here every morning.",
-		"Is this even the right entrance? It all looks so quiet.",
-		"I wonder if anyone's been keeping the place up.",
-		"There's something odd about seeing the school with nobody around.",
-		"I should have a look around, then head back.",
+		"I need to get there before the office closes.",
+		"I hope this doesn't take all morning.",
+		"I haven't walked this way in a while.",
+		"Did I bring the right papers?",
+		"They're fixing up the school again, I heard.",
+		"I'll just sort it out and head back.",
 	},
 
 	goingToGrocery = {
-		"We're nearly out of the basics. I should've gone shopping yesterday.",
-		"Please tell me they've got something left for dinner.",
-		"I knew I should've written a shopping list.",
-		"Maybe the canned food is still in stock.",
-		"I hope I'm not making this trip for nothing.",
-		"I'll just get what we need and be on my way.",
+		"Rice, eggs, cooking oil. Don't forget the oil.",
+		"I'd better stick to the budget this time.",
+		"I hope the prices haven't gone up again.",
+		"Should've written a list.",
+		"I'll grab a few extra batteries while I'm there.",
+		"If they're out of bread, we'll make do.",
 	},
 
 	queueing = {
-		"Well, this is taking longer than I thought.",
-		"There's always a queue when I'm in a hurry.",
-		"I should've come earlier. That's on me.",
-		"Wonder if the person at the front is having trouble.",
-		"At least I'm nearly there. I think.",
-		"Could do with a chair right about now.",
+		"This line is barely moving.",
+		"Do I have enough on me? Let me count again.",
+		"Of course I picked the slowest line.",
+		"I should have come earlier.",
+		"The person in front has a whole week's shopping.",
+		"Just a few more minutes.",
 	},
 
 	insideSchool = {
-		"Wow. You can hear every little sound in here.",
-		"I remember this hallway being absolutely packed.",
-		"There's still a notice on the wall. Wonder how old it is.",
-		"I thought I'd be glad never to come back here. Strange how that works.",
-		"Someone's left a book behind.",
-		"It's hard to believe this place used to be so noisy.",
-		"I should stop wandering and see if there's anything useful.",
-		"Everything feels a little too still.",
+		"It's louder in here than I remember.",
+		"The office should be down this way.",
+		"Those chairs look exactly the same as they used to.",
+		"There's a new notice on the board. I should read it.",
+		"I'll wait until someone's free to help.",
+		"It smells like floor cleaner and chalk in here.",
+		"They've repainted the hallway.",
+		"If anything bad happens, this is probably where people will shelter.",
 	},
 
 	insideGrocery = {
-		"Seriously? The shelves are bare.",
-		"I was hoping there'd be at least a few tins left.",
-		"Well, that's disappointing. What am I supposed to make now?",
-		"Someone's already cleared this place out.",
-		"I should've come here sooner. Much sooner.",
-		"There's no point hanging around if there's nothing to buy.",
-		"Even the little things are gone. How long has it been like this?",
-		"Right. Back home empty-handed, then.",
+		"Half of this shelf is already empty.",
+		"That costs more than it did last week.",
+		"We could use a few canned goods, just in case.",
+		"Where did they move the coffee?",
+		"I'll get the bigger bag. It works out cheaper.",
+		"I should check the date on these.",
+		"Water, candles, batteries. Better to have them.",
+		"That's everything. Time to pay.",
 	},
 
 	goingHome = {
-		"That's enough running around for one day.",
-		"I hope there's something ready to eat when I get back.",
-		"{housemate} will probably ask how the trip went. Short answer: tiring.",
-		"I should get home before it gets dark.",
-		"I can't wait to put my feet up.",
-		"Feels like I've been out for hours.",
-		"Wonder if I remembered to lock the door.",
+		"I'm ready to be done for the day.",
+		"I hope there's still hot water.",
+		"{housemate} will want to know if I got everything.",
+		"These bags are heavier than I thought.",
+		"I want to get in before dark.",
+		"First thing when I get home, shoes off.",
+		"Did we leave anything out to dry?",
 	},
 
 	stormComingInside = {
-		"That sky changed quickly. It was fine a minute ago.",
-		"Was that thunder, or did something just fall outside?",
-		"I should shut the windows before the rain gets in.",
-		"Those trees are moving more than I'd like.",
-		"I hope this passes without causing too much trouble.",
-		"Right, no reason to go outside now.",
-		"Maybe I should check that everything's secured.",
+		"It got dark really fast.",
+		"I should charge my phone while we still have power.",
+		"Is that the laundry still outside?",
+		"I'd better check the news for the latest warning.",
+		"The trees are bending more than usual.",
+		"I'll fill a few bottles with water, just in case.",
+		"Everyone's inside, right?",
 	},
 
 	stormComingOutside = {
-		"Hang on. Those clouds weren't there a moment ago.",
-		"That wind has a nasty edge to it.",
-		"I should've checked the forecast before leaving.",
-		"Maybe I can get indoors before the rain starts.",
-		"That doesn't look like an ordinary shower.",
-		"Right, plans can wait. I need to find shelter.",
-		"I don't like how quickly the sky's gone dark.",
+		"That sky doesn't look right.",
+		"The wind just picked up all at once.",
+		"I should have checked the forecast.",
+		"I need to head back before the rain hits.",
+		"People are already pulling their things inside.",
+		"I hope {housemate} isn't still out.",
+		"Forget the errand. It can wait.",
 	},
 
 	retreating = {
-		"Okay, no more pretending this is fine. Find a building.",
-		"Where's the closest place with a proper roof?",
-		"I should've turned back when the wind first picked up.",
-		"Come on, keep moving. Nearly there.",
-		"Why is every doorway suddenly so far away?",
-		"I can't stand out in the open much longer.",
-		"Just get somewhere indoors. Worry about everything else later.",
-		"That gust nearly took me off my feet.",
+		"I need to get indoors now.",
+		"Head down. Keep walking.",
+		"Stay away from the wires.",
+		"Something just flew past me. Move.",
+		"I can barely keep my footing.",
+		"Nearly there. Don't stop.",
+		"Which building is closest?",
+		"Please let the door be open.",
 	},
 
 	tornadoDeveloping = {
-		"Those clouds are building into something strange.",
-		"That sky is getting darker by the second.",
-		"I should get inside before this gets worse.",
+		"The clouds are turning. I've never seen them do that.",
+		"It's gone strangely still.",
+		"I don't like that color in the sky.",
 	},
 
 	tornadoFormation = {
-		"That funnel is touching down. I need real shelter now.",
-		"That is a tornado. Move, now.",
-		"Get away from the windows and find somewhere safe.",
+		"That's a funnel. That's really a funnel.",
+		"Get inside. Now.",
+		"It's touching the ground.",
 	},
 
 	tornadoIntensifying = {
-		"The tornado is getting wider. Stay under cover.",
-		"That funnel is growing. I hope the shelter holds.",
-		"Everything outside is starting to lift.",
+		"It's getting wider.",
+		"I can see things spinning around it.",
+		"Get to the middle of the building.",
 	},
 
 	tornadoPeak = {
-		"I've never heard anything this loud.",
-		"Stay low and keep away from the doors.",
-		"That sound is right overhead. Hold on.",
+		"Cover your head. Cover your head.",
+		"I can't hear anything but that roar.",
+		"Hold on. Just hold on.",
 	},
 
 	tornadoWeakening = {
-		"It sounds a little farther away. Stay put.",
-		"The roar is easing, but it's not safe yet.",
-		"Wait until the tornado has fully passed.",
+		"It's moving off, I think.",
+		"The noise is dropping. Stay down a bit longer.",
+		"Don't go out yet.",
 	},
 
 	tornadoDissipating = {
-		"The funnel is lifting. We should still be careful.",
-		"That sounds like it's finally fading.",
-		"Let's wait a little longer before going outside.",
+		"Is it over?",
+		"The funnel's breaking up.",
+		"Give it a few minutes, then check on everyone.",
 	},
 
 	tornadoRetreating = {
-		"I need to get to shelter before it reaches me.",
-		"Keep moving. That funnel is getting closer.",
-		"Find somewhere sturdy and get away from the windows.",
+		"Run. Don't look back at it.",
+		"I need walls around me.",
+		"Away from the windows, as soon as I'm in.",
 	},
 
 	tornadoSheltered = {
-		"Stay away from the windows until it's over.",
-		"I can hear the tornado outside. Keep low.",
-		"I hope everyone made it inside.",
+		"Stay low, away from the glass.",
+		"{housemate}, get down next to me.",
+		"Please let it miss us.",
 	},
 
 	tornadoCaught = {
-		"I can't get my feet back under me!",
-		"Everything is spinning. I need to get down!",
-		"Hold on to something!",
+		"I can't stand up!",
+		"I need something to hold!",
+		"No, no, no!",
 	},
 
 	caughtOutside = {
-		"There's nowhere close enough. What am I going to do?",
-		"I need cover, and I need it now.",
-		"I can barely make out the street through all this.",
-		"This got serious so quickly.",
-		"Please, let there be a building around this corner.",
-		"I should never have waited this long to head inside.",
+		"There's nothing close enough.",
+		"I can't see where I'm going.",
+		"Get low. Protect your head.",
+		"Why did I wait so long?",
+		"I just need one solid wall.",
+		"I hope {housemate} is somewhere safe.",
 	},
 
 	shelterHomeLight = {
-		"Sounds awful out there. At least we're inside.",
-		"That window keeps rattling. I wish it would stop.",
-		"Let's just wait until it settles down.",
-		"I hope the lights stay on.",
-		"Are you doing okay, {housemate}?",
-		"Maybe I should move away from the windows.",
-		"It's going to be a long evening, isn't it?",
-		"Could've done without this tonight.",
+		"We've had worse than this.",
+		"The window's rattling again.",
+		"I hope the power stays on.",
+		"You okay, {housemate}?",
+		"Might as well eat while we can still see.",
+		"We'll just wait it out.",
+		"I should put a towel under that door.",
+		"I wonder if work will be cancelled tomorrow.",
 	},
 
 	shelterHomeStrong = {
-		"What was that? It sounded like something hit the roof.",
-		"Those windows are shaking. I really don't like that.",
-		"I've never heard the wind sound like this.",
-		"Something outside just crashed. I hope it wasn't the fence.",
-		"{housemate}, come away from the windows, please.",
-		"Please let the roof hold. Please.",
-		"How long can a storm like this last?",
-		"I knew I should've brought the loose things inside.",
+		"Something just hit the roof.",
+		"I don't trust those windows.",
+		"{housemate}, come away from the glass.",
+		"The power's going to go any second.",
+		"Where did we put the flashlight?",
+		"There's water coming in under the door.",
+		"Please let the roof hold.",
+		"I should get our documents into a bag.",
 	},
 
 	shelterHomeViolent = {
-		"That sounded much too close.",
-		"I can't tell what's happening outside anymore.",
-		"{housemate}, stay low and keep away from the windows!",
-		"Is the whole house shaking, or is that just me?",
-		"I don't know what we'll do if the roof gives way.",
-		"Please let this be the worst of it.",
-		"I just want to hear the wind die down.",
-		"Don't go near the doors. Let's stay put for now.",
+		"The whole house is shaking.",
+		"{housemate}, stay down and stay with me.",
+		"That was the roof. I heard it lift.",
+		"Get into the bathroom. No windows in there.",
+		"Don't open that door.",
+		"Please, please stop.",
+		"I don't know if this house can take much more.",
+		"Keep talking to me, {housemate}.",
 	},
 
 	shelterPublic = {
-		"I hope this building was made to handle weather like this.",
-		"At least we're not out in the street.",
-		"I keep wondering whether our house is all right.",
-		"I hope {housemate} found somewhere safe.",
-		"Everyone's gone quiet. I suppose we're all listening.",
-		"Let's wait until it's safe to leave.",
-		"I really hope nobody was caught outside.",
-		"Wish I'd brought something to keep me occupied.",
+		"At least these walls are solid.",
+		"I hope our house is still standing.",
+		"I hope {housemate} got somewhere safe.",
+		"My phone has no signal.",
+		"Everyone keeps looking at the ceiling.",
+		"There's an older man over there who might need help.",
+		"We'll leave when someone says it's clear.",
+		"I wish I'd brought a jacket. I'm soaked.",
 	},
 
 	shelterBreached = {
-		"That sounded like part of the building came loose.",
-		"I don't think this place is safe anymore.",
-		"We need another shelter. Now.",
-		"Does anyone know where we can go?",
-		"Please tell me there's another building nearby.",
-		"All right, staying here isn't an option anymore.",
+		"This building's coming apart.",
+		"We can't stay in this room.",
+		"Is everyone still here?",
+		"Get away from that side.",
+		"We have to move, but where?",
+		"Stay together.",
 	},
 
 	decimation = {
-		"Is this really the same place?",
-		"I don't even know where to look first.",
-		"That street was full of houses before.",
-		"How did everything get this badly damaged?",
-		"I can't believe how much has changed.",
-		"Where are all the familiar landmarks?",
-		"I don't know what we're supposed to do now.",
+		"I can't tell which street this is.",
+		"It was all here this morning.",
+		"I don't know where to start.",
+		"Is anyone under there?",
+		"Everything's just gone.",
+		"I need to find my family.",
+		"I can't stop staring at it.",
 	},
 
 	knockedDown = {
-		"Give me a second. I need to get my bearings.",
-		"What just knocked me over?",
-		"Okay... slow down. Can I stand?",
-		"I need to get out of the way.",
-		"That was a rough fall. I need a moment.",
-		"Where did everyone go?",
+		"What hit me?",
+		"Get up. Slowly.",
+		"My ears are ringing.",
+		"Give me a second.",
+		"Am I bleeding?",
+		"I have to get out of the open.",
 	},
 
 	electrocuted = {
-		"That wire is dangerous. Nobody should go near it.",
-		"What was that? I need to get away from the cables.",
-		"Those lines are down. Keep your distance.",
-		"Someone needs to warn the others about that wire.",
+		"I can't feel my hands.",
+		"The wire. Stay back from the wire.",
+		"My whole body locked up.",
+		"Don't touch me yet. Cut the power.",
 	},
 
 	limbLost = {
-		"I need help. Can anybody hear me?",
-		"Please, someone come and help me.",
-		"I can't manage this on my own.",
-		"Is there anyone nearby? I need assistance.",
+		"Help me. Please, someone.",
+		"I need pressure on this.",
+		"Stay awake. Stay awake.",
+		"Somebody get an ambulance.",
 	},
 
 	torsoWound = {
-		"Something's wrong. I need help.",
-		"Please, I need someone to get medical help.",
-		"I don't think I should keep moving.",
-		"Can anyone hear me? I need assistance.",
-		"I need to find a safe place and get help.",
+		"It hurts to breathe.",
+		"I'm bleeding. I need help.",
+		"Keep pressure on it.",
+		"I shouldn't move. I need someone to come to me.",
+		"I'm getting cold.",
 	},
 
 	glass = {
-		"There's broken glass everywhere. Watch your step.",
-		"That caught me off guard. I need to be more careful.",
-		"Nobody should be walking through here barefoot.",
-		"I should find a safer way around this mess.",
-		"Why is there glass all over the floor?",
+		"There's glass stuck in me. Don't pull it out.",
+		"It stings every time I move.",
+		"I need someone to look at this cut.",
+		"Watch where you step. It's all over.",
+		"I have to get this wrapped.",
 	},
 
 	brokenLeg = {
-		"I can't put much weight on this. I need help.",
-		"Walking home like this isn't going to happen.",
-		"I need somewhere to sit down for a moment.",
-		"Can someone help me get to a safer place?",
-		"I really shouldn't try to walk on it.",
+		"I can't stand on it.",
+		"Something cracked. I heard it.",
+		"I need someone to help me move.",
+		"If I can just drag myself to that wall.",
+		"Don't try to walk on it.",
 	},
 
 	brokenArm = {
-		"My arm doesn't feel right. I need to get it checked.",
-		"I can't use this properly.",
-		"That was a bad fall. I should get some help.",
-		"I need to be careful until someone can take a look.",
+		"I can't move my arm.",
+		"Hold it close. Don't let it swing.",
+		"That's definitely broken.",
+		"I'll need something to make a sling.",
 	},
 
 	afterStormHomeOk = {
-		"Well, the house is still here. That's something.",
-		"I can't believe we got through that.",
-		"Are you all right, {housemate}? Really?",
-		"There's going to be a lot to clean up tomorrow.",
-		"I should check whether the power's still on.",
-		"That could've been so much worse.",
-		"At least we've still got a roof over our heads.",
-		"I don't think I'll forget that sound anytime soon.",
+		"We're okay. The house is okay.",
+		"Just a few things to fix. We were lucky.",
+		"Are you all right, {housemate}?",
+		"I should check on the neighbors.",
+		"No power yet. We'll manage.",
+		"I need to look at the roof before it rains again.",
+		"I didn't realize how tense I was.",
+		"We should throw out anything that spoiled.",
 	},
 
 	afterStormHomeWrecked = {
-		"That's our house... or what's left of it.",
-		"Where are we supposed to go tonight?",
-		"I can't believe everything we kept in there is gone.",
-		"{housemate}, are you okay? We need to figure out what comes next.",
-		"I don't even know where to begin.",
-		"We'll have to find somewhere safe to stay.",
-		"All those little things we took for granted...",
-		"I keep expecting to see the front door standing there.",
+		"The roof is gone.",
+		"Where are we going to sleep tonight?",
+		"The photos were in there.",
+		"{housemate}, we'll figure something out.",
+		"I don't even know who to call first.",
+		"We need to see what we can save.",
+		"We worked so long for this house.",
+		"At least we got out.",
 	},
 
 	exploring = {
-		"I used to know this street without even thinking.",
-		"There's debris everywhere. I need to watch my step.",
-		"Was that building always this short? I suppose not.",
-		"I wonder if the people who live here are all right.",
-		"Those power lines are still down. Stay well away.",
-		"I hope the school is still standing.",
-		"It's strange seeing familiar places look like this.",
-		"Can anyone get through this road?",
-		"I should keep an eye out for other people.",
-		"Hardly anything looks untouched.",
+		"Careful. There could be nails anywhere.",
+		"I used to walk this way every day.",
+		"That wire might still be live.",
+		"I wonder if the people here got out.",
+		"Someone should clear the road so help can get in.",
+		"Is that somebody calling?",
+		"The school's probably taking people in.",
+		"I've got no signal to tell anyone I'm okay.",
+		"Whose things are these?",
+		"I should stick to the middle of the road.",
 	},
 
 	exploringHomeLost = {
-		"Maybe there's something here we can still use.",
-		"I knew every corner of this house.",
-		"That used to be the front entrance. I think.",
-		"It's hard to believe we lived here.",
-		"I keep looking for things that aren't here anymore.",
-		"I don't even know what I'm hoping to find.",
-		"Somehow, this doesn't feel like home now.",
+		"There has to be something we can keep.",
+		"This was the kitchen.",
+		"I found one of my shoes. Just one.",
+		"If the papers were sealed, they might be fine.",
+		"I keep reaching for a door that isn't there.",
+		"I don't know why I'm still looking.",
+		"We'll have to start over.",
 	},
 
 	grieving = {
-		"I still catch myself expecting {deceased} to walk through the door.",
-		"I don't know what to say when people ask how I'm doing.",
-		"I wish {deceased} could have been here with us.",
-		"Everything feels different without {deceased} around.",
-		"There were so many things I wanted to tell {deceased}.",
-		"I keep remembering the little things about them.",
-		"I wonder what {deceased} would say if they could see this.",
-		"I miss talking to {deceased}.",
+		"I still expect {deceased} to walk in.",
+		"I keep wanting to tell {deceased} things.",
+		"I should have made {deceased} stay in.",
+		"I can't bring myself to move their things.",
+		"I almost called out for {deceased} just now.",
+		"I don't know how to do this without {deceased}.",
+		"People keep asking if I've eaten. I can't remember.",
+		"I'd give anything for one more ordinary day with {deceased}.",
 	},
-}
+};
 
 GameData.ChildResidentThoughts = {
 	homeIdle = {
-		"I wonder if the grown-ups will let me help with dinner.",
-		"I was going to play, but I forgot what I wanted to play.",
-		"Maybe {housemate} will come see what I'm drawing.",
-		"Is it nearly time to go outside?",
+		"I'm bored. Can we do something?",
+		"I wonder what's for dinner.",
+		"{housemate}, look what I drew!",
+		"Can I go outside later?",
 	},
 
 	walkingOut = {
-		"I hope I don't fall behind.",
-		"There's a lot to see on this street.",
-		"I wonder if {housemate} remembered to bring the keys.",
+		"Wait for me!",
+		"I hope we can get a snack.",
+		"{housemate}, how far is it?",
 	},
 
 	walkingBack = {
-		"That was farther than I thought.",
-		"I can't wait to tell {housemate} what I saw.",
+		"My legs are tired.",
 		"Are we almost home?",
+		"I want to tell {housemate} what I saw.",
 	},
 
 	goingToSchool = {
-		"I wonder what this school looks like inside.",
-		"It feels strange being here when nobody's around.",
-		"I should stay close and have a quick look.",
+		"I hope I didn't forget my homework.",
+		"I wonder if my friends are there.",
+		"I don't want to be late.",
 	},
 
 	goingToGrocery = {
-		"Maybe they'll have something good to eat.",
-		"I hope I can help carry something home.",
-		"I should stay close to the grown-ups.",
+		"Can I pick a snack?",
+		"I want to push the cart.",
+		"I'll help carry a bag.",
 	},
 
 	queueing = {
-		"Are we nearly at the front?",
-		"I hope this doesn't take much longer.",
+		"This is taking forever.",
+		"Can I wait over there?",
 	},
 
 	insideSchool = {
-		"It's so quiet in here.",
-		"I wonder what this room was used for.",
-		"I should stay where everyone can find me.",
+		"I hope we get recess soon.",
+		"I like the seat by the window.",
 	},
 
 	insideGrocery = {
-		"There isn't much left on the shelves.",
-		"I hope we find something useful.",
+		"Can we get these? Please?",
+		"I'm not touching anything.",
 	},
 
 	goingHome = {
-		"Let's get home before it gets dark.",
-		"I want to tell {housemate} about today.",
-		"My feet are getting tired.",
+		"I'm hungry.",
+		"I can't wait to get home.",
+		"{housemate}, guess what happened today.",
 	},
 
 	stormComingInside = {
-		"That wind sounds scary. I should stay inside.",
-		"Is the house going to be okay?",
-		"I hope everyone is here with me.",
+		"Is it a typhoon?",
+		"Is there still school tomorrow?",
+		"I want to stay near the grown-ups.",
 	},
 
 	stormComingOutside = {
-		"Those clouds look really dark.",
-		"I need to find an adult and get somewhere safe.",
-		"I don't like how strong the wind is getting.",
+		"The sky looks scary.",
+		"I want to go home.",
+		"The wind keeps pushing me.",
 	},
 
 	retreating = {
-		"I need to find {housemate} and get somewhere safe.",
-		"Please let the grown-ups be close by.",
-		"I should keep moving and stay away from the wires.",
+		"Wait, don't leave me!",
+		"I have to find {housemate}.",
+		"I'm running as fast as I can.",
 	},
 
 	tornadoDeveloping = {
-		"Those clouds look strange. I should find a grown-up.",
-		"The sky is getting dark really fast.",
+		"Why are the clouds moving like that?",
+		"I don't like the sky.",
 	},
 
 	tornadoFormation = {
-		"That tornado is touching the ground!",
-		"I need to get somewhere safe right now.",
+		"What is that thing?",
+		"I'm scared. Where do I go?",
 	},
 
 	tornadoIntensifying = {
-		"It's getting bigger. I want to stay inside.",
-		"Please let the shelter keep us safe.",
+		"It's getting bigger!",
+		"Make it go away.",
 	},
 
 	tornadoPeak = {
-		"It's so loud. Please stay with me.",
-		"Can we hide somewhere away from the windows?",
+		"It's too loud!",
+		"Don't let go of me.",
 	},
 
 	tornadoWeakening = {
-		"It's quieter, but can we wait inside?",
-		"I don't think it's safe outside yet.",
+		"Is it going away now?",
+		"Can I get up yet?",
 	},
 
 	tornadoDissipating = {
-		"Is it going away? Let's wait with the grown-ups.",
-		"I can still hear it a little.",
+		"I think it stopped.",
+		"I don't want it to come back.",
 	},
 
 	tornadoRetreating = {
-		"I need to get somewhere safe with {housemate}.",
-		"Please let a grown-up be nearby.",
+		"Help, it's coming!",
+		"I need to find a grown-up.",
 	},
 
 	tornadoSheltered = {
-		"Can I stay close to {housemate}?",
-		"I hope everyone is safe inside.",
+		"{housemate}, hold my hand.",
+		"I'm keeping my head down.",
 	},
 
 	tornadoCaught = {
-		"Help! I can't stay on the ground!",
-		"Everything is spinning!",
+		"Help me!",
+		"I can't hold on!",
 	},
 
 	caughtOutside = {
-		"I need to find a safe place and someone I know.",
-		"Where did everyone go?",
+		"I don't know where to go.",
+		"Somebody, please!",
 	},
 
 	shelterHomeLight = {
-		"That wind is loud. I'm glad we're inside.",
-		"Can I sit near {housemate}?",
-		"I hope the storm stops soon.",
+		"Can we light a candle?",
+		"{housemate}, can I sit with you?",
+		"When will the lights come back?",
 	},
 
 	shelterHomeStrong = {
-		"The windows are shaking. I'm scared.",
-		"Please stay close, {housemate}.",
-		"Will the house be all right?",
+		"What was that noise?",
+		"{housemate}, I'm scared.",
+		"Is our roof going to break?",
 	},
 
 	shelterHomeViolent = {
-		"That crash was really loud.",
-		"I want to stay with {housemate}.",
-		"Please let the storm be over soon.",
+		"I want it to stop.",
+		"{housemate}, don't go!",
+		"I'm holding on really tight.",
 	},
 
 	shelterPublic = {
-		"I hope {housemate} is safe.",
-		"Can I stay close to the grown-ups?",
-		"Everyone is being very quiet.",
-	},
-
-	shelterBreached = {
-		"This place doesn't feel safe anymore.",
-		"Where can we go with {housemate}?",
-	},
-
-	decimation = {
-		"Everything looks different now.",
-		"Where did all the houses go?",
-		"I want to stay with someone I know.",
-	},
-
-	knockedDown = {
-		"Ouch. I need a moment.",
-		"Can someone help me get up?",
-	},
-
-	electrocuted = {
-		"Those wires are dangerous. Stay away!",
-		"I need to get away from the power line.",
-	},
-
-	limbLost = {
-		"I need help. Please come find me.",
+		"Where's {housemate}?",
+		"I want to go home.",
 		"Can someone stay with me?",
 	},
 
+	shelterBreached = {
+		"The building is breaking!",
+		"{housemate}, where do we go?",
+	},
+
+	decimation = {
+		"Where's our street?",
+		"Why is everything broken?",
+		"I want {housemate}.",
+	},
+
+	knockedDown = {
+		"Ow. Ow, that hurt.",
+		"I want someone to help me up.",
+	},
+
+	electrocuted = {
+		"It burns.",
+		"I can't move.",
+	},
+
+	limbLost = {
+		"It hurts so much. Help.",
+		"I want my family.",
+	},
+
 	torsoWound = {
-		"I don't feel okay. I need help.",
-		"Can someone get a grown-up?",
+		"My tummy hurts really bad.",
+		"Please get someone.",
 	},
 
 	glass = {
-		"There is broken glass on the ground. Watch your feet.",
-		"I should go around this mess.",
+		"There's glass in me. It stings.",
+		"Don't touch it, please.",
 	},
 
 	brokenLeg = {
-		"My leg hurts. I need help.",
-		"I can't walk very far like this.",
+		"I can't walk.",
+		"My leg hurts so bad.",
 	},
 
 	brokenArm = {
-		"My arm hurts. I should tell someone.",
-		"Can a grown-up help me?",
+		"My arm won't move.",
+		"Can you hold me? My arm hurts.",
 	},
 
 	afterStormHomeOk = {
-		"Our house is still here. I'm glad.",
-		"Is everyone okay, {housemate}?",
-		"I don't want to hear wind like that again.",
+		"Is it over for real?",
+		"Our house is still here!",
+		"{housemate}, can I sleep next to you tonight?",
 	},
 
 	afterStormHomeWrecked = {
-		"Our home is broken. Where will we go?",
-		"I hope {housemate} is all right.",
-		"I want to stay with my family.",
+		"Where's my room?",
+		"Did my things blow away?",
+		"{housemate}, where will we sleep?",
 	},
 
 	exploring = {
-		"I should stay where I can find everyone.",
-		"Those power lines are down. I'll keep away.",
-		"Everything looks different after the storm.",
+		"I'm staying off the wires.",
+		"There's stuff everywhere.",
+		"I wonder if my friends are okay.",
 	},
 
 	exploringHomeLost = {
-		"I miss how our home used to look.",
-		"I hope we can find somewhere safe.",
+		"I can't find my toys.",
+		"I want our old house back.",
 	},
 
 	grieving = {
-		"I miss {deceased}. I wish they were still here.",
-		"I keep hoping {deceased} will come back.",
-		"I want to remember the good times with {deceased}.",
+		"When is {deceased} coming back?",
+		"I miss {deceased} so much.",
+		"I keep looking for {deceased}.",
 	},
-}
+};
 
-local buildingKinds = {
-	school = 'School',
-	grocery = 'Grocery',
-}
+GameData.StormDisplay = {
+	TD = {
+		Title = 'TROPICAL DEPRESSION',
+		Color = Color3.fromRGB(94, 186, 255),
+	},
+	TS = {
+		Title = 'TROPICAL STORM',
+		Color = Color3.fromRGB(80, 230, 170),
+	},
+	CAT1 = {
+		Title = 'CAT 1',
+		Color = Color3.fromRGB(255, 235, 100),
+	},
+	CAT2 = {
+		Title = 'CAT 2',
+		Color = Color3.fromRGB(255, 190, 70),
+	},
+	CAT3 = {
+		Title = 'CAT 3',
+		Color = Color3.fromRGB(255, 140, 50),
+	},
+	CAT4 = {
+		Title = 'CAT 4',
+		Color = Color3.fromRGB(255, 80, 60),
+	},
+	CAT5 = {
+		Title = 'CAT 5',
+		Color = Color3.fromRGB(255, 60, 200),
+	},
+};
 
-local function getBuildingKind(structureName)
-	local lowered = structureName:lower()
+GameData.StormNews = {
+	TD = {
+		Name = 'Tropical Depression',
+		Lower = 'tropical depression',
+		Adjective = 'weak',
+		Kph = 62,
+	},
+	TS = {
+		Name = 'Tropical Storm',
+		Lower = 'tropical storm',
+		Adjective = 'violent',
+		Kph = 118,
+	},
+	CAT1 = {
+		Name = 'Category 1 Hurricane',
+		Lower = 'Category 1 hurricane',
+		Adjective = 'powerful',
+		Kph = 153,
+	},
+	CAT2 = {
+		Name = 'Category 2 Hurricane',
+		Lower = 'Category 2 hurricane',
+		Adjective = 'dangerous',
+		Kph = 177,
+	},
+	CAT3 = {
+		Name = 'Category 3 Hurricane',
+		Lower = 'Category 3 hurricane',
+		Adjective = 'major',
+		Kph = 208,
+	},
+	CAT4 = {
+		Name = 'Category 4 Hurricane',
+		Lower = 'Category 4 hurricane',
+		Adjective = 'devastating',
+		Kph = 251,
+	},
+	CAT5 = {
+		Name = 'Category 5 Hurricane',
+		Lower = 'Category 5 hurricane',
+		Adjective = 'catastrophic',
+		Kph = 280,
+	},
+};
 
-	for pattern, kind in buildingKinds do
-		if string.find(lowered, pattern, 1, true) then
-			return kind
-		end
-	end
+GameData.DefaultStormNews = {
+	Name = 'Typhoon',
+	Lower = 'typhoon',
+	Adjective = 'violent',
+	Kph = 100,
+};
 
-	return nil
-end
+GameData.ReporterNames = {
+	'Maria Delgado',
+	'Tomas Reyes',
+	'Ana Villanueva',
+	'Jun Park',
+	'Sofia Lim',
+	'Marcus Hale',
+	'Elena Cruz',
+	'Daniel Okafor',
+};
 
-local function getHousemateNames(resident, dead)
-	local names = {}
+GameData.OfficialNames = {
+	'Mayor Elaine Rivas',
+	'Emergency Management Director Paul Navarro',
+	'Fire Chief Teodoro Lacson',
+	'Regional Weather Coordinator Dr. Amara Quinn',
+	'Public Works Commissioner Helen Barros',
+};
 
-	for _, other in residents do
-		if other ~= resident and other.home == resident.home and (other.dead == true) == dead then
-			table.insert(names, string.match(other.name, '^%S+') or other.name)
-		end
-	end
+GameData.StructureGroups = {
+	{
+		Patterns = {'house'},
+		BarName = 'HouseBar',
+		LabelName = 'HousesDestroyed',
+	},
+	{
+		Patterns = {'grocery', 'store'},
+		BarName = 'StoreBar',
+		LabelName = 'GroceryStoresDestroyed',
+	},
+	{
+		Patterns = {'school'},
+		BarName = 'SchoolBar',
+		LabelName = 'SchoolsDestroyed',
+	},
+	{
+		Patterns = {'pole'},
+		BarName = 'PoleBar',
+		LabelName = 'PolessDestroyed',
+	},
+	{
+		Patterns = {'tank'},
+		BarName = 'TankBar',
+		LabelName = 'TankssDestroyed',
+	},
+};
 
-	return names
-end
+GameData.NewsTemplates = {
+	[1] = {
+		Titles = {
+			'{storm} Passes {map} With Little Damage',
+			'{map} Escapes {storm} Largely Unharmed',
+			'{storm} Brings Rain And Gusts To {map}',
+			'Minor Disruption In {map} As {storm} Moves Through',
+		},
+		Ledes = {
+			'{storm} moved across {place} with winds of up to {kph} km/h ({mph} mph), but left almost no lasting damage, officials said.',
+			'The {stormLower} brought rain and gusty winds to {place} this week, but {settlement} came through largely unscathed.',
+		},
+		Damages = {
+			'No homes, stores or schools were reported destroyed. The only problems so far have been loose branches and scattered debris on a few streets. {utilities} {tanks}',
+			'Crews reported nothing worse than fallen branches and some loose debris. {utilities} {tanks}',
+		},
+		Officials = {
+			'"We were prepared for something much worse," said {official}. "A few downed lines and some debris is a very good outcome for {place}."',
+			'"This is about as light as it gets," {official} told reporters. "Crews are out checking, but we do not expect any lasting problems."',
+		},
+		Responses = {
+			'Crews were out early clearing branches from roads and checking the power network. No shelters were needed, and {residents} were able to go about their day.',
+			'Public works teams spent the morning clearing small amounts of debris. No injuries were reported, and normal activity is already resuming across {settlement}.',
+		},
+		Outlooks = {
+			'Forecasters say the {stormLower} is moving away from {place}, and calmer conditions are expected later today. {outlet} will continue to follow any updates.',
+			'Officials say there is no need for further action, though residents are asked to report any loose wires they come across. {outlet} will bring you more if the situation changes.',
+		},
+	},
+	[2] = {
+		Titles = {
+			'{storm} Causes Minor Damage In {map}',
+			'{map} Sees Scattered Damage After {storm}',
+			'{storm} Leaves A Light Mark On {map}',
+		},
+		Ledes = {
+			'{storm} swept across {place} with winds of up to {kph} km/h ({mph} mph), causing scattered damage but sparing most of {settlement}.',
+			'A {stormLower} brought strong gusts to {place}, damaging a small number of structures while most of {settlement} stayed intact.',
+		},
+		Damages = {
+			'About {percent}% of the area was affected. Among the losses were {facilities}. {utilities} {tanks}',
+			'Damage was limited and spread out, with roughly {percent}% of the area affected. Among the losses were {facilities}. {utilities} {tanks}',
+		},
+		Officials = {
+			'"It could have been far worse," said {official}. "Most of {place} is intact, and the damage we do have is manageable."',
+			'"Our crews are already working through the affected areas," said {official}. "We expect repairs to move quickly."',
+		},
+		Responses = {
+			'Crews began clearing roads and tarping damaged roofs within hours. A small number of residents were checked on by volunteers, and no major evacuations were needed.',
+			'Repair teams are working street by street while neighbors help clear debris. Authorities say most of {settlement} is already back to normal.',
+		},
+		Outlooks = {
+			'Forecasters say the {stormLower} has weakened and is moving away from {place}. Repairs are expected to take a few days. {outlet} will continue to follow this story.',
+			'Officials expect the clean-up to be finished within the week, and insurance assessors will visit the affected properties soon. {outlet} will bring you more as it happens.',
+		},
+	},
+	[3] = {
+		Titles = {
+			'{storm} Damages Parts Of {map}',
+			'{map} Counts The Cost After {storm}',
+			'{storm} Batters {map}',
+		},
+		Ledes = {
+			'{storm} battered {place} with winds of up to {kph} km/h ({mph} mph), damaging a significant number of buildings across {settlement}.',
+			'A {stormLower} tore across {place}, leaving damage in several districts while other parts of {settlement} were spared.',
+		},
+		Damages = {
+			'Roughly {percent}% of the area was damaged. Among the losses were {facilities}. {utilities} {tanks}',
+			'Officials estimate that {percent}% of {place} was damaged in the storm. Among the losses were {facilities}. {utilities} {tanks}',
+		},
+		Officials = {
+			'"This was a serious storm and many families have lost something," said {official}. "We will be with them every step of the recovery."',
+			'"The damage is real, but so is the community response," said {official}. "{folk} have been helping each other since the winds dropped."',
+		},
+		Responses = {
+			'Emergency crews and volunteers spent the hours after the storm clearing roads and checking damaged buildings. Temporary shelters have opened for families who cannot return home, and relief supplies are being handed out across {settlement}.',
+			'Clean-up teams moved in as soon as the winds dropped, cutting through fallen debris and tarping broken roofs. A hotline has been set up for residents who need help.',
+		},
+		Outlooks = {
+			'Forecasters say the {stormLower} has weakened and is moving away from {place}, but loose debris and damaged lines remain a danger. Repairs are expected to take several weeks. {outlet} will continue to follow this story.',
+			'A full damage report will be released once every street has been surveyed. For now, {residents} are urged to stay clear of damaged buildings. {outlet} will bring you more as it happens.',
+		},
+	},
+	[4] = {
+		Titles = {
+			'{storm} Hits {map} Hard',
+			'{storm} Tears Through {map}',
+			'{map} Reels After {storm} Strike',
+			'{folk} Left Stunned As {storm} Slams {map}',
+		},
+		Ledes = {
+			'{storm} slammed into {place} with winds of up to {kph} km/h ({mph} mph), leaving large parts of {settlement} damaged and many streets blocked.',
+			'A powerful {stormLower} tore through {place}, damaging or destroying a large share of the buildings in {settlement}.',
+		},
+		Damages = {
+			'Around {percent}% of the area was damaged or destroyed, including {facilities}. {utilities} {tanks}',
+			'Officials say {percent}% of {place} was lost. Among the losses were {facilities}. {utilities} {tanks}',
+		},
+		Officials = {
+			'"This is one of the worst storms we have faced," said {official}. "Many families have lost their homes, and our first priority is getting them safe and sheltered."',
+			'"The damage is widespread and it will take time to count it all," said {official}. "We are asking for patience while crews work through every street."',
+		},
+		Responses = {
+			'Emergency crews, volunteers and utility workers spent the hours after the storm clearing roads and searching damaged buildings. Temporary shelters have opened for families who cannot return home, and food, water and blankets are being distributed across {settlement}.',
+			'Rescue and recovery teams went door to door to confirm that residents were safe. Volunteers from across the region have arrived with generators, water and hot meals.',
+		},
+		Outlooks = {
+			'Forecasters say the {stormLower} has weakened and is moving away from {place}, but flooding, loose debris and damaged power lines will remain a danger for days. Rebuilding is expected to take months. {outlet} will continue to follow this story.',
+			'Insurance assessors, engineers and relief agencies are expected to arrive in the coming days. Authorities say {settlement} will recover, though many families face a long road ahead. {outlet} will bring you more as it happens.',
+		},
+	},
+	[5] = {
+		Titles = {
+			'{storm} Devastates {map}',
+			'{map} Left In Ruins By {storm}',
+			'Destruction Across {map} After {storm}',
+			'{map} Wrecked As {storm} Makes Landfall',
+		},
+		Ledes = {
+			'{storm} devastated {place} with winds of up to {kph} km/h ({mph} mph), destroying most of the buildings in {settlement}.',
+			'A violent {stormLower} ripped through {place}, leaving only scattered structures standing across {settlement}.',
+		},
+		Damages = {
+			'An estimated {percent}% of the area was destroyed, including {facilities}. {utilities} {tanks}',
+			'Officials say {percent}% of {place} is gone. Among the losses were {facilities}. {utilities} {tanks}',
+		},
+		Officials = {
+			'"I have not seen destruction on this scale in {place}," said {official}. "Entire streets are gone, and our focus is on search and rescue."',
+			'"This is a disaster," said {official}. "We are asking everyone to stay away from damaged areas while crews search for anyone who needs help."',
+		},
+		Responses = {
+			'Search teams worked through the night, going through the wreckage to confirm that residents were safe. Large shelters have opened for the thousands of people who lost their homes, and aid is being flown in from neighboring regions.',
+			'Rescue crews, volunteers and military engineers are clearing the main roads so aid can reach {settlement}. Hospitals and shelters are under heavy strain.',
+		},
+		Outlooks = {
+			'Forecasters say the {stormLower} has finally weakened, but officials warn that flooding and unstable buildings remain a serious danger. Recovery is expected to take years. {outlet} will continue to follow this story.',
+			'Officials have declared a state of emergency for {place}. A full damage report will be released in the coming weeks, and {residents} are urged to follow updates from local authorities. {outlet} will bring you more as it happens.',
+		},
+	},
+	[6] = {
+		Titles = {
+			'{storm} Flattens {map}',
+			'{map} Wiped Out By {storm}',
+			'Catastrophe In {map} As {storm} Levels {settlement}',
+			'Nothing Left Standing In {map} After {storm}',
+		},
+		Ledes = {
+			'{storm} flattened {place} with winds of up to {kph} km/h ({mph} mph), leaving almost nothing standing in {settlement}.',
+			'A catastrophic {stormLower} swept across {place}, erasing nearly every building in {settlement}.',
+		},
+		Damages = {
+			'Roughly {percent}% of the area was destroyed, including {facilities}. {utilities} {tanks}',
+			'Officials say {percent}% of {place} has been wiped out. Among the losses were {facilities}. {utilities} {tanks}',
+		},
+		Officials = {
+			'"There is almost nothing left to describe," said {official}. "This is the worst disaster in the history of {place}."',
+			'"We are dealing with a catastrophe," said {official}. "Every available team has been sent in, and we will not stop until everyone is accounted for."',
+		},
+		Responses = {
+			'Search and rescue teams, military engineers and international aid workers are combing through the wreckage. Emergency camps have been set up outside {settlement} for the people who lost everything.',
+			'Aid convoys are making their way through blocked roads while rescue teams search the rubble. Officials say it may be days before the full extent of the loss is known.',
+		},
+		Outlooks = {
+			'Forecasters say the {stormLower} has finally moved on, but there is little left of {place} to protect from what comes next. Rebuilding {settlement} is expected to take years. {outlet} will continue to follow this story.',
+			'A national emergency has been declared and relief agencies are mobilizing across the region. {outlet} will bring you more as it develops.',
+		},
+	},
+};
 
-return GameData
+GameData.OutletName = 'Roblox News';
+
+GameData.TornadoNewsTitles = {
+	'Tornadoes Strike {map}',
+	'Tornado Damage Reported In {map}',
+	'{map} Counts The Cost After Tornado Activity',
+};
+
+GameData.CombinedNewsTitles = {
+	'{map} Assesses Tropical Cyclone And Tornado Damage',
+	'Tropical Cyclone And Tornado Activity Hits {map}',
+	'Tornadoes Follow Tropical Cyclone Activity In {map}',
+};
+
+return GameData;
