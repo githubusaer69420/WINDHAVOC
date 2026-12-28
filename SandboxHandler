@@ -1,10 +1,11 @@
-
 local tweenService = game:GetService('TweenService');
 local replicatedStorage = game:GetService('ReplicatedStorage');
 
 local mainMenuGui = script.Parent;
 local sandboxFrame = mainMenuGui:WaitForChild('SandboxFrame');
 local returnButton = sandboxFrame:WaitForChild('ReturnButton');
+
+mainMenuGui.Enabled = true;
 
 local openSandboxEvent = replicatedStorage:WaitForChild('OpenSandbox');
 local closeSandboxEvent = replicatedStorage:WaitForChild('CloseSandbox');
