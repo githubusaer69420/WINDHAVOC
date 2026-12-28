@@ -949,6 +949,45 @@ GameData.StructureGroups = {
 	},
 };
 
+GameData.Buildings = {
+	School = {
+		Id = 1,
+		Name = 'Elementary School',
+		Description = 'A school just for children.',
+		Category = 'Schools',
+	},
+	House = {
+		Id = 2,
+		Name = 'Family House',
+		Description = 'A cozy home for a small family.',
+		Category = 'Homes',
+	},
+	House2 = {
+		Id = 3,
+		Name = 'Suburban House',
+		Description = 'A comfortable home on a quiet street.',
+		Category = 'Homes',
+	},
+	House3 = {
+		Id = 4,
+		Name = 'Large House',
+		Description = 'A roomy home with space for everyone.',
+		Category = 'Homes',
+	},
+	GroceryStore = {
+		Id = 5,
+		Name = 'Grocery Store',
+		Description = 'Where the neighborhood buys its food and supplies.',
+		Category = 'Stores',
+	},
+	PowerPole = {
+		Id = 6,
+		Name = 'Power Pole',
+		Description = 'Carries electricity to the buildings around it.',
+		Category = 'Utilities',
+	},
+};
+
 GameData.NewsTemplates = {
 	[1] = {
 		Titles = {
