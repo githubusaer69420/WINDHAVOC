@@ -4,15 +4,6 @@ local localizationService = game:GetService('LocalizationService');
 local players = game:GetService('Players');
 
 local generalLoadEvent = replicatedStorage:WaitForChild('GeneralLoad');
-local generalLoadCompletedEvent = replicatedStorage:FindFirstChild('GeneralLoadCompleted');
-
-if not generalLoadCompletedEvent then
-	generalLoadCompletedEvent = Instance.new('BindableEvent');
-	generalLoadCompletedEvent.Name = 'GeneralLoadCompleted';
-	generalLoadCompletedEvent.Parent = replicatedStorage;
-elseif not generalLoadCompletedEvent:IsA('BindableEvent') then
-	error(generalLoadCompletedEvent:GetFullName() .. ' must be a BindableEvent');
-end;
 
 local loadingGui = script.Parent;
 local black = loadingGui:WaitForChild('Black');
@@ -25,6 +16,9 @@ local loadInfill = loadBar:WaitForChild('Infill');
 local loadProgress = load:WaitForChild('LoadProgress');
 local headingToText = load:WaitForChild('HeadingTo');
 local loadTitle = load:WaitForChild('Title');
+
+loadingGui.ResetOnSpawn = false;
+loadingGui.DisplayOrder = 100;
 
 local animationConfiguration = {
 	scaleInDuration = 0.85,
@@ -356,7 +350,7 @@ loadScale.Scale = 0;
 loadProgress.Text = '0%';
 loadingGui.Enabled = false;
 
-generalLoadEvent.Event:Connect(function(headingTo, seconds, requestId)
+generalLoadEvent.Event:Connect(function(headingTo, seconds)
 	if type(seconds) ~= 'number' or seconds < 0 or seconds ~= seconds or seconds == math.huge then
 		warn('GeneralLoad expected a finite, non-negative duration in seconds.');
 		return;
@@ -369,7 +363,6 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds, requestId)
 	stopRotation();
 
 	loadingGui.Enabled = true;
-	loadScale.Scale = 0;
 	loadInfill.Size = UDim2.new(0, 0, originalInfillSize.Y.Scale, originalInfillSize.Y.Offset);
 	progressValue.Value = 0;
 	loadProgress.Text = '0%';
@@ -383,7 +376,7 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds, requestId)
 		makeScaleGoal(21),
 		animationConfiguration.scaleInEasingStyle,
 		animationConfiguration.scaleInEasingDirection
-	) then
+		) then
 		return;
 	end;
 
@@ -411,12 +404,11 @@ generalLoadEvent.Event:Connect(function(headingTo, seconds, requestId)
 		makeScaleGoal(0),
 		animationConfiguration.scaleOutEasingStyle,
 		animationConfiguration.scaleOutEasingDirection
-	) then
+		) then
 		return;
 	end;
 
 	if runId == activeRun then
 		loadingGui.Enabled = false;
-		generalLoadCompletedEvent:Fire(headingTo, requestId);
 	end;
 end);
