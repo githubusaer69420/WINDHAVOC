@@ -103,6 +103,15 @@ local configuration = {
 	debrisResponse = 2.8,
 	captureCooldown = 3,
 	spawnMarkerDiameter = 16,
+	defaultCategory = 'EF5',
+	categoryMaxMph = {
+		EF0 = 80,
+		EF1 = 105,
+		EF2 = 130,
+		EF3 = 160,
+		EF4 = 195,
+		EF5 = 265,
+	},
 };
 
 local running = false;
@@ -130,6 +139,7 @@ local currentIntensity = 0;
 local currentCoreRadius = configuration.coreRadiusMin;
 local subVortexAngle = 0;
 local lifecycleSlopes = {};
+local categoryScale = 1;
 
 local function setPhase(phase)
 	currentPhase = phase;
@@ -236,7 +246,7 @@ local function sampleWind(position)
 
 	local fadeStart = outer * configuration.edgeFadeStart;
 	local edge = 1 - smoothStep((distance - fadeStart) / (outer - fadeStart));
-	local speed = configuration.peakWindMph * profile * currentIntensity;
+	local speed = configuration.peakWindMph * categoryScale * profile * currentIntensity;
 	local subRadius = core * configuration.subVortexRadiusRatio;
 	local subStrength = smoothStep((currentIntensity - 0.5) / 0.5);
 
@@ -247,7 +257,7 @@ local function sampleWind(position)
 			local subZ = offsetZ - math.sin(angle) * core * configuration.subVortexOrbitRatio;
 			local falloff = math.exp(-(subX * subX + subZ * subZ) / (subRadius * subRadius));
 
-			speed += configuration.subVortexBoostMph * falloff * subStrength;
+			speed += configuration.subVortexBoostMph * categoryScale * falloff * subStrength;
 		end;
 	end;
 
@@ -261,7 +271,7 @@ local function sampleWind(position)
 
 	local direction = (tangent - radial * inflow).Unit;
 	local velocity = direction * speed
-		+ travelDirection * (configuration.translationWindMph * translationFactor * profile * edge);
+		+ travelDirection * (configuration.translationWindMph * categoryScale * translationFactor * profile * edge);
 	local updraftReach = math.clamp(1 - distance / (core * 2.5), 0, 1);
 	local mph = velocity.Magnitude;
 
@@ -989,6 +999,12 @@ local function cleanupTornado()
 	travelDirection = Vector3.xAxis;
 end;
 
+local function setCategory(category)
+	local maxMph = configuration.categoryMaxMph[category] or configuration.categoryMaxMph[configuration.defaultCategory];
+
+	categoryScale = maxMph / (configuration.peakWindMph + configuration.translationWindMph);
+end;
+
 local function stopSpawnSelection()
 	selectingSpawn = false;
 
@@ -1026,6 +1042,8 @@ function TornadoSimulation.BeginPlacement()
 	selectedSpawnPoint = configuration.spawnPoint;
 	selectingSpawn = true;
 
+	local startCameraZ = cameraPart and cameraPart.Position.Z;
+
 	spawnFollowConnection = runService.Heartbeat:Connect(function()
 		if not selectingSpawn or not spawnMarker or not spawnMarker.Parent then return end;
 
@@ -1035,10 +1053,12 @@ function TornadoSimulation.BeginPlacement()
 
 		if not cameraPart then return end;
 
+		startCameraZ = startCameraZ or cameraPart.Position.Z;
+
 		selectedSpawnPoint = Vector3.new(
 			cameraPart.Position.X,
 			configuration.spawnPoint.Y,
-			configuration.spawnPoint.Z
+			configuration.spawnPoint.Z + (cameraPart.Position.Z - startCameraZ)
 		);
 		spawnMarker.Position = selectedSpawnPoint;
 	end);
@@ -1046,7 +1066,7 @@ function TornadoSimulation.BeginPlacement()
 	return true;
 end;
 
-function TornadoSimulation.Spawn()
+function TornadoSimulation.Spawn(category)
 	if not selectingSpawn or running or (player and player:GetAttribute('TyphoonActive') == true) then
 		return false;
 	end;
@@ -1055,7 +1075,7 @@ function TornadoSimulation.Spawn()
 
 	stopSpawnSelection();
 
-	return TornadoSimulation.Start(spawnPoint);
+	return TornadoSimulation.Start(spawnPoint, category);
 end;
 
 function TornadoSimulation.CancelPlacement()
@@ -1067,7 +1087,7 @@ function TornadoSimulation.CancelPlacement()
 	return true;
 end;
 
-function TornadoSimulation.Start(spawnPoint)
+function TornadoSimulation.Start(spawnPoint, category)
 	if running or (player and player:GetAttribute('TyphoonActive') == true) then return false end;
 
 	if player then
@@ -1083,6 +1103,8 @@ function TornadoSimulation.Start(spawnPoint)
 	else
 		selectedSpawnPoint = configuration.spawnPoint;
 	end;
+
+	setCategory(category or configuration.defaultCategory);
 
 	tornadoCenter = selectedSpawnPoint;
 	running = true;
@@ -1142,7 +1164,7 @@ function TornadoSimulation.GetWindspeed()
 		return 0, 0;
 	end;
 
-	local mph = currentIntensity * configuration.peakWindMph + translationFactor * configuration.translationWindMph;
+	local mph = (currentIntensity * configuration.peakWindMph + translationFactor * configuration.translationWindMph) * categoryScale;
 
 	mph = math.max(mph, configuration.minimumWindMph);
 
