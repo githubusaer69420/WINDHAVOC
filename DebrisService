@@ -12,7 +12,7 @@ local settleScanInterval = 0.5;
 
 DebrisService.configuration = {
 	allowDebugPrints = false,
-	keepDebris = true,
+	keepDebris = false,
 	shardMinShrink = 0.7,
 	shardMaxShrink = 0.95,
 	shardVelocitySpread = 120,
@@ -34,7 +34,7 @@ DebrisService.configuration = {
 			Grid = 1,
 		},
 		Medium = {
-			Grid = 2,
+			Grid = 1,
 		},
 		High = {
 			Grid = 3,
@@ -146,8 +146,8 @@ end;
 local activeDebris = {};
 
 local budget = {
-	maxActive = 200,
-	maxActiveTime = 8,
+	maxActive = 100,
+	maxActiveTime = 6,
 	restSpeed = 3,
 	restChecks = 3,
 	checkInterval = 0.25,
@@ -157,11 +157,19 @@ local function trackDebris(part)
 	part.CollisionGroup = 'Debris';
 	part.CanTouch = false;
 	part.CastShadow = false;
-	
+
 	local size = part.Size;
 
 	if math.max(size.X, size.Y, size.Z) < 3 then
 		part.CanCollide = false;
+	end;
+
+	while #activeDebris >= budget.maxActive do
+		local oldest = table.remove(activeDebris, 1);
+
+		if oldest.Part.Parent and not oldest.Part.Anchored then
+			oldest.Part:Destroy();
+		end;
 	end;
 
 	table.insert(activeDebris, {
