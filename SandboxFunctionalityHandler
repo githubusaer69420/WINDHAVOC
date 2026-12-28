@@ -353,3 +353,151 @@ returnButton.Activated:Connect(closeSandboxMode);
 
 sandboxModeFrame.Visible = false;
 sandboxModeFrame.Position = modeOffscreenPosition;
+
+local GameData = require(replicatedStorage:WaitForChild('GameData'));
+
+local spawnScroll = spawnMenu:WaitForChild('SpawnScroll');
+local spawnFrameTemplate = script:WaitForChild('SpawnFrame');
+
+local filterNames = {
+	'All',
+	'Homes',
+	'Stores',
+	'Schools',
+	'Utilities',
+};
+
+local filterConfiguration = {
+	selectedColor = Color3.fromRGB(79, 179, 255),
+	selectedTextColor = Color3.fromRGB(0, 0, 0),
+	selectedTransparency = 0,
+	colorDuration = 0.25,
+	defaultFilter = 'All',
+};
+
+local filterStates = {};
+local buildingFrames = {};
+local selectedFilter = nil;
+
+local function setLabelText(frame, labelName, text)
+	local label = frame:FindFirstChild(labelName, true);
+
+	if label then
+		label.Text = text;
+	else
+		warn('Sandbox: ' .. labelName .. ' not found in SpawnFrame');
+	end;
+end;
+
+for modelName, building in GameData.Buildings do
+	local clone = spawnFrameTemplate:Clone();
+
+	clone.Name = modelName;
+	clone.LayoutOrder = building.Id;
+	clone.Visible = true;
+
+	setLabelText(clone, 'NameLabel', building.Name);
+	setLabelText(clone, 'Category', building.Category);
+
+	clone.Parent = spawnScroll;
+
+	table.insert(buildingFrames, {
+		Frame = clone,
+		Category = building.Category,
+	});
+end;
+
+local function applyFilterVisual(state, selected, instant)
+	for _, activeTween in state.Tweens do
+		activeTween:Cancel();
+	end;
+
+	state.Tweens = {};
+
+	local goal = {
+		BackgroundColor3 = selected and filterConfiguration.selectedColor or state.BackgroundColor3,
+		BackgroundTransparency = selected and filterConfiguration.selectedTransparency or state.BackgroundTransparency,
+	};
+
+	if instant then
+		state.Button.BackgroundColor3 = goal.BackgroundColor3;
+		state.Button.BackgroundTransparency = goal.BackgroundTransparency;
+
+		for _, text in state.Texts do
+			text.Object.TextColor3 = selected and filterConfiguration.selectedTextColor or text.TextColor3;
+		end;
+
+		return;
+	end;
+
+	local tweenInfo = TweenInfo.new(filterConfiguration.colorDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+
+	table.insert(state.Tweens, tweenService:Create(state.Button, tweenInfo, goal));
+
+	for _, text in state.Texts do
+		table.insert(state.Tweens, tweenService:Create(text.Object, tweenInfo, {
+			TextColor3 = selected and filterConfiguration.selectedTextColor or text.TextColor3,
+		}));
+	end;
+
+	for _, visualTween in state.Tweens do
+		visualTween:Play();
+	end;
+end;
+
+local function selectFilter(filterName, instant)
+	if selectedFilter == filterName then return end;
+
+	selectedFilter = filterName;
+
+	for name, state in filterStates do
+		applyFilterVisual(state, name == filterName, instant);
+	end;
+
+	for _, entry in buildingFrames do
+		entry.Frame.Visible = filterName == 'All' or entry.Category == filterName;
+	end;
+
+	spawnScroll.CanvasPosition = Vector2.zero;
+end;
+
+for _, filterName in filterNames do
+	local button = spawnMenu:FindFirstChild(filterName, true);
+
+	if not button or not button:IsA('GuiButton') then
+		warn('Sandbox: filter button ' .. filterName .. ' not found');
+		continue;
+	end;
+
+	local texts = {};
+
+	if button:IsA('TextButton') then
+		table.insert(texts, {
+			Object = button,
+			TextColor3 = button.TextColor3,
+		});
+	end;
+
+	local label = button:FindFirstChildOfClass('TextLabel');
+
+	if label then
+		table.insert(texts, {
+			Object = label,
+			TextColor3 = label.TextColor3,
+		});
+	end;
+
+	filterStates[filterName] = {
+		Button = button,
+		BackgroundColor3 = button.BackgroundColor3,
+		BackgroundTransparency = button.BackgroundTransparency,
+		Texts = texts,
+		Tweens = {},
+	};
+
+	button.Activated:Connect(function()
+		selectFilter(filterName, false);
+	end);
+end;
+
+selectFilter(filterConfiguration.defaultFilter, true);
