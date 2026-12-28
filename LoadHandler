@@ -315,6 +315,16 @@ setLabelText(getRequiredDescendant(loadingScreen, 'Tip'), 'Tip: ' .. chooseRando
 
 local loadProgressLabel = getRequiredDescendant(loadingScreen, "LoadProgress");
 
+local loadStatusLabel = getRequiredDescendant(loadingScreen, "LoadStatus");
+
+if not loadStatusLabel:IsA("TextLabel") then
+	error(loadStatusLabel:GetFullName() .. " must be a TextLabel");
+end;
+
+local function updateLoadingStatus(name)
+	loadStatusLabel.Text = "Loading " .. name;
+end;
+
 if not loadProgressLabel:IsA("TextLabel") then
 	error(loadProgressLabel:GetFullName() .. " must be a TextLabel");
 end;
@@ -383,61 +393,83 @@ task.spawn(function()
 		end;
 	end;
 
+
 	local totalAssets = #assetsToLoad;
 	local loadedAssets = 0;
-	local pendingAssets = assetsToLoad;
+	local batchSize = 50;
 
 	if totalAssets == 0 then
 		updateLoadingProgress(1);
-		SoundModule.StopMusic('Loading', 1.5);
+		updateLoadingStatus("Complete");
 	else
-		while #pendingAssets > 0 and not skipRequested do
-			local failedAssets = {};
-
-			for _, asset in ipairs(pendingAssets) do
-				if skipRequested then
-					break;
-				end;
-				
-				local assetLoaded = false;
-				local receivedStatus = false;
-
-				local success, errorMessage = pcall(function()
-					contentProvider:PreloadAsync({asset}, function(assetId, status)
-						receivedStatus = true;
-
-						if status == Enum.AssetFetchStatus.Success then
-							assetLoaded = true;
-						else
-							assetLoaded = false;
-						end;
-					end);
-				end);
-
-				if success and receivedStatus and assetLoaded then
-					loadedAssets += 1;
-					updateLoadingProgress(loadedAssets / totalAssets);
-				else
-					table.insert(failedAssets, asset);
-
-					if not success then
-						warn("WINDHAVOC failed to preload asset:", asset:GetFullName(), errorMessage);
-					end;
-				end;
-			end;
-
+		for batchStart = 1, totalAssets, batchSize do
 			if skipRequested then
 				break;
 			end;
 
-			pendingAssets = failedAssets;
+			local batch = {};
+			local assetNamesById = {};
 
-			if #pendingAssets > 0 then
-				task.wait(2);
+			for index = batchStart, math.min(batchStart + batchSize - 1, totalAssets) do
+				local asset = assetsToLoad[index];
+
+				table.insert(batch, asset);
+
+				local properties = {
+					"Image",
+					"Texture",
+					"TextureID",
+					"MeshId",
+					"SoundId",
+					"AnimationId",
+					"Video",
+					"SkyboxBk",
+					"SkyboxDn",
+					"SkyboxFt",
+					"SkyboxLf",
+					"SkyboxRt",
+					"SkyboxUp",
+					"ColorMap",
+					"MetalnessMap",
+					"NormalMap",
+					"RoughnessMap",
+				};
+
+				for _, property in ipairs(properties) do
+					local success, assetId = pcall(function()
+						return asset[property];
+					end);
+
+					if success and type(assetId) == "string" and assetId ~= "" then
+						assetNamesById[assetId] = asset.Name;
+					end;
+				end;
+			end;
+
+			updateLoadingStatus(batch[1].Name);
+
+			local success, errorMessage = pcall(function()
+				contentProvider:PreloadAsync(batch, function(assetId, status)
+					if skipRequested then
+						return;
+					end;
+
+					local assetName = assetNamesById[assetId] or assetId;
+
+					updateLoadingStatus(assetName);
+
+					loadedAssets += 1;
+					updateLoadingProgress(loadedAssets / totalAssets);
+				end);
+			end);
+
+			if not success then
+				warn("WINDHAVOC failed to preload an asset batch:", errorMessage);
 			end;
 		end;
 
 		updateLoadingProgress(1);
+		updateLoadingStatus("Complete");
 	end;
 
 	if not skipRequested then
