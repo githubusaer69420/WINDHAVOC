@@ -845,7 +845,7 @@ local function execute()
 			local wind = math.clamp((envelope * localTurbulence * stormTurbulence + gustBoost * envelope) * structure.Shelter * stormIntensity, 0, stormIntensity);
 
 			local envelope = computeEnvelope(localProgress);
-			
+
 			structure.Wind = wind;
 
 			if wind > peakWind then
