@@ -131,6 +131,15 @@ local configuration = {
 	bleedInterval = 0.5,
 	torsoBleedPerSecond = 4,
 	detachBleedPerSecond = 6,
+	minimumInjuryDamage = 5,
+	injuryDamageWeights = {
+		Head = 0.5,
+		Torso = 0.4,
+		LeftArm = 0.25,
+		RightArm = 0.25,
+		LeftLeg = 0.25,
+		RightLeg = 0.25,
+	},
 	minSpeedMultiplier = 0.25,
 	electrocuteBurstSpeed = 75,
 	electrocuteBlackenDelay = 0.2,
@@ -2598,6 +2607,29 @@ local function recordInjury(resident, status, limb, reason)
 	entry.Parent = history
 end
 
+local killResident = nil;
+
+local function damageBodyHealth(resident, amount, reason)
+	if resident.dead then return end;
+
+	local model = resident.model;
+	local humanoid = model and model:FindFirstChildOfClass('Humanoid');
+
+	if not humanoid or humanoid.Health <= 0 then return end;
+
+	local newHealth = humanoid.Health - amount;
+
+	humanoid.Health = math.max(newHealth, 1);
+
+	if newHealth > 0 or resident.electrocuting then return end;
+
+	task.defer(function()
+		if resident.model ~= model or not model.Parent then return end;
+
+		killResident(resident, 'injuries from ' .. reason);
+	end);
+end;
+
 local function setLimbCondition(
 	resident,
 	limbName,
@@ -2606,22 +2638,20 @@ local function setLimbCondition(
 	historyStatus,
 	reason
 )
-	local model = resident.model
+	local model = resident.model;
 
-	if not model or not model.Parent then return end
+	if not model or not model.Parent then return end;
 
-	local attributePrefix = limbName
+	local currentHealth = model:GetAttribute(limbName .. 'Health');
 
-	local currentHealth = model:GetAttribute(attributePrefix .. "Health")
+	if typeof(currentHealth) ~= 'number' then
+		currentHealth = 100;
+	end;
 
-	if typeof(currentHealth) ~= "number" then
-		currentHealth = 100
-	end
+	health = math.clamp(math.min(currentHealth, health), 0, 100);
 
-	health = math.clamp(math.min(currentHealth, health), 0, 100)
-
-	model:SetAttribute(attributePrefix .. "Health", health)
-	model:SetAttribute(attributePrefix .. "Status", status)
+	model:SetAttribute(limbName .. 'Health', health);
+	model:SetAttribute(limbName .. 'Status', status);
 
 	if historyStatus and reason then
 		recordInjury(
@@ -2629,9 +2659,14 @@ local function setLimbCondition(
 			historyStatus,
 			damageLimbs[limbName] or limbName,
 			reason
-		)
-	end
-end
+		);
+	end;
+
+	local weight = configuration.injuryDamageWeights[limbName] or 0.25;
+	local damage = math.max((currentHealth - health) * weight, configuration.minimumInjuryDamage);
+
+	damageBodyHealth(resident, damage, reason or 'an injury');
+end;
 
 local function initializeDamageTracking(resident)
 	local model = resident.model
@@ -2688,7 +2723,7 @@ local function initializeDamageTracking(resident)
 end
 
 
-local function killResident(resident, reason)
+killResident = function(resident, reason)
 	if resident.dead then return end
 
 	reason = reason or "unknown causes"
@@ -2713,7 +2748,7 @@ local function killResident(resident, reason)
 
 	task.spawn(clearDoorHold, resident)
 	ragdollResident(resident)
-end
+end;
 
 local function applyFallDamage(resident, impactSpeed)
 	if resident.dead or impactSpeed < configuration.tornadoFallInjurySpeed then return end;
