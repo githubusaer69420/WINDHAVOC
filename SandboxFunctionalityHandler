@@ -41,6 +41,9 @@ local configuration = {
 	modeInDuration = 0.85,
 	modeOutDuration = 0.65,
 	cameraDuration = 2,
+	
+	sandboxLoadDuration = 5,
+	cameraSnapDelay = 0.85,
 
 	cameraHeight = 45,
 	cameraOrientation = Vector3.new(-7.5, 180, 0),
@@ -162,6 +165,10 @@ end);
 local cameraPart = workspace:WaitForChild('CameraPart');
 local cameraControlEvent = replicatedStorage:WaitForChild('CameraControl');
 
+local generalLoadEvent = replicatedStorage:WaitForChild('GeneralLoad');
+local generalLoadCompletedEvent = replicatedStorage:WaitForChild('GeneralLoadCompleted');
+local sandboxLoadRequestId = 0;
+
 local sandboxOriginalPosition = sandboxFrame.Position;
 local modeOriginalPosition = sandboxModeFrame.Position;
 local originalCameraCFrame = nil;
@@ -202,7 +209,7 @@ local function moveCameraUp()
 
 	local position = cameraPart.Position;
 
-	local targetCFrame = CFrame.new(
+	cameraPart.CFrame = CFrame.new(
 		position.X,
 		configuration.cameraHeight,
 		position.Z
@@ -210,16 +217,6 @@ local function moveCameraUp()
 		math.rad(configuration.cameraOrientation.X),
 		math.rad(configuration.cameraOrientation.Y),
 		math.rad(configuration.cameraOrientation.Z)
-	);
-
-	return tween(
-		cameraPart,
-		configuration.cameraDuration,
-		Enum.EasingStyle.Quad,
-		Enum.EasingDirection.InOut,
-		{
-			CFrame = targetCFrame,
-		}
 	);
 end;
 
@@ -259,12 +256,21 @@ local function openSandboxMode()
 
 	sandboxFrame.Visible = false;
 
-	local cameraState = moveCameraUp();
+	sandboxLoadRequestId += 1;
+	local requestId = 'Sandbox_' .. sandboxLoadRequestId;
 
-	if cameraState ~= Enum.PlaybackState.Completed then
-		transitioning = false;
-		return;
-	end;
+	generalLoadEvent:Fire('Sandbox Mode', configuration.sandboxLoadDuration, requestId);
+
+	task.wait(configuration.cameraSnapDelay);
+
+	moveCameraUp();
+
+	local completedId;
+
+	repeat
+		local _, id = generalLoadCompletedEvent.Event:Wait();
+		completedId = id;
+	until completedId == requestId;
 
 	sandboxModeFrame.Position = modeOffscreenPosition;
 	sandboxModeFrame.Visible = true;
