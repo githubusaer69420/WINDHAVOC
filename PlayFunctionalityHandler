@@ -22,9 +22,22 @@ local destructionPointsFrame = playFrame:WaitForChild('DestructionPoints');
 local pointsLabel = destructionPointsFrame:WaitForChild('Points');
 
 local spawnFrame = playFrame:WaitForChild('Spawn');
-local categoryLabel = spawnFrame:WaitForChild('Category');
-local windspeedLabel = spawnFrame:WaitForChild('Windspeed');
-local spawnButton = spawnFrame:WaitForChild('Spawn');
+local typhoonTabButton = spawnFrame:WaitForChild('Typhoon');
+local tornadoTabButton = spawnFrame:WaitForChild('Tornado');
+
+local typhoonFrame = spawnFrame:WaitForChild('TyphoonFrame');
+local tornadoFrame = spawnFrame:WaitForChild('TornadoFrame');
+
+local categoryLabel = typhoonFrame:WaitForChild('Category');
+local windspeedLabel = typhoonFrame:WaitForChild('Windspeed');
+local spawnButton = typhoonFrame:WaitForChild('Spawn');
+
+local tornadoCategoryLabel = tornadoFrame:WaitForChild('Category');
+local tornadoWindspeedLabel = tornadoFrame:WaitForChild('Windspeed');
+local placeButton = tornadoFrame:WaitForChild('Place');
+local tornadoSpawnButton = tornadoFrame:WaitForChild('Spawn');
+
+local placeLabel = placeButton:FindFirstChildOfClass('TextLabel') or placeButton;
 
 local spawnLabel = spawnButton:FindFirstChildOfClass('TextLabel');
 
@@ -43,6 +56,13 @@ local configuration = {
 	infillTweenTime = 0.3,
 	pointsAttributeName = 'DestructionPoints',
 	defaultCategory = 'CAT2',
+	defaultTornadoCategory = 'EF2',
+	defaultTab = 'Typhoon',
+	cancelTargetText = '- Cancel Target',
+	tabSelectedColor = Color3.fromRGB(79, 179, 255),
+	tabSelectedTextColor = Color3.fromRGB(0, 0, 0),
+	tabSelectedTransparency = 0,
+	tabColorDuration = 0.25,
 	ownedPrefix = 'Owned_',
 	categoryPacks = {
 		CAT3 = 'Category3Hurricane',
@@ -99,6 +119,35 @@ local configuration = {
 };
 
 local categoryOrder = {'TD', 'TS', 'CAT1', 'CAT2', 'CAT3', 'CAT4', 'CAT5'};
+
+local tornadoOrder = {'EF0', 'EF1', 'EF2', 'EF3', 'EF4', 'EF5'};
+
+local tornadoData = {
+	EF0 = {
+		Title = 'EF0 TORNADO',
+		Speed = '105 - 137 KM/H',
+	},
+	EF1 = {
+		Title = 'EF1 TORNADO',
+		Speed = '138 - 177 KM/H',
+	},
+	EF2 = {
+		Title = 'EF2 TORNADO',
+		Speed = '178 - 217 KM/H',
+	},
+	EF3 = {
+		Title = 'EF3 TORNADO',
+		Speed = '218 - 266 KM/H',
+	},
+	EF4 = {
+		Title = 'EF4 TORNADO',
+		Speed = '267 - 322 KM/H',
+	},
+	EF5 = {
+		Title = 'EF5 TORNADO',
+		Speed = '323+ KM/H',
+	},
+};
 
 local categoryRank = {};
 
@@ -170,6 +219,11 @@ local statusColors = {
 local buttonStates = {};
 local typeRuns = {};
 local selectedButtonName = nil;
+local selectedTornadoName = nil;
+local selectedTab = nil;
+local placingTornado = false;
+local placeDefaultText = placeLabel.Text;
+local tabStates = {};
 local lastPercentage = -1;
 local infillTween = nil;
 
@@ -644,6 +698,167 @@ local function selectCategory(buttonName, instant)
 	task.spawn(typeText, windspeedLabel, data.Speed);
 end;
 
+local function selectTornadoCategory(buttonName, instant)
+	if selectedTornadoName == buttonName then return end;
+
+	if selectedTornadoName then
+		applyDefaultStyle(selectedTornadoName);
+		releaseButton(buttonStates[selectedTornadoName]);
+	end;
+
+	selectedTornadoName = buttonName;
+
+	applySelectedStyle(buttonName);
+
+	if instant then
+		buttonStates[buttonName].Scale.Scale = configuration.selectedScale;
+	else
+		popButton(buttonStates[buttonName]);
+	end;
+
+	local data = tornadoData[buttonName];
+
+	task.spawn(typeText, tornadoCategoryLabel, data.Title);
+	task.spawn(typeText, tornadoWindspeedLabel, data.Speed);
+end;
+
+local function resetTornadoControls()
+	placingTornado = false;
+	placeLabel.Text = placeDefaultText;
+	placeButton.Visible = true;
+	tornadoSpawnButton.Visible = false;
+end;
+
+local function cancelTornadoPlacement()
+	if not placingTornado then return end;
+
+	TornadoSimulation.CancelPlacement();
+	resetTornadoControls();
+end;
+
+local function createTabState(button)
+	local texts = {};
+
+	if button:IsA('TextButton') then
+		table.insert(texts, {
+			Object = button,
+			TextColor3 = button.TextColor3,
+		});
+	end;
+
+	local label = button:FindFirstChildOfClass('TextLabel');
+
+	if label then
+		table.insert(texts, {
+			Object = label,
+			TextColor3 = label.TextColor3,
+		});
+	end;
+
+	return {
+		Button = button,
+		BackgroundColor3 = button.BackgroundColor3,
+		BackgroundTransparency = button.BackgroundTransparency,
+		Texts = texts,
+		Tweens = {},
+	};
+end;
+
+local function applyTabVisual(state, selected, instant)
+	for _, tween in state.Tweens do
+		tween:Cancel();
+	end;
+
+	state.Tweens = {};
+
+	local goal = {
+		BackgroundColor3 = selected and configuration.tabSelectedColor or state.BackgroundColor3,
+		BackgroundTransparency = selected and configuration.tabSelectedTransparency or state.BackgroundTransparency,
+	};
+
+	local tweenInfo = TweenInfo.new(instant and 0 or configuration.tabColorDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+	local buttonTween = tweenService:Create(state.Button, tweenInfo, goal);
+
+	table.insert(state.Tweens, buttonTween);
+
+	buttonTween:Play();
+
+	for _, text in state.Texts do
+		local textTween = tweenService:Create(text.Object, tweenInfo, {
+			TextColor3 = selected and configuration.tabSelectedTextColor or text.TextColor3,
+		});
+
+		table.insert(state.Tweens, textTween);
+
+		textTween:Play();
+	end;
+end;
+
+local function selectTab(tabName, instant)
+	if selectedTab == tabName then return end;
+
+	selectedTab = tabName;
+
+	if tabName ~= 'Tornado' then
+		cancelTornadoPlacement();
+	end;
+
+	typhoonFrame.Visible = tabName == 'Typhoon';
+	tornadoFrame.Visible = tabName == 'Tornado';
+
+	for name, state in tabStates do
+		applyTabVisual(state, name == tabName, instant);
+	end;
+end;
+
+local function addButtonEffects(button)
+	local scale = button:FindFirstChildOfClass('UIScale');
+
+	if not scale then
+		scale = Instance.new('UIScale');
+		scale.Parent = button;
+	end;
+
+	local hovering = false;
+	local activeTween = nil;
+
+	local function tween(target, duration, easingStyle)
+		if activeTween then
+			activeTween:Cancel();
+		end;
+
+		activeTween = tweenService:Create(
+			scale,
+			TweenInfo.new(duration, easingStyle, Enum.EasingDirection.Out),
+			{
+				Scale = target,
+			}
+		);
+
+		activeTween:Play();
+	end;
+
+	button.MouseEnter:Connect(function()
+		hovering = true;
+
+		tween(configuration.spawnHoverScale, configuration.spawnHoverDuration, Enum.EasingStyle.Back);
+	end);
+
+	button.MouseLeave:Connect(function()
+		hovering = false;
+
+		tween(1, configuration.spawnHoverDuration, Enum.EasingStyle.Quad);
+	end);
+
+	button.MouseButton1Down:Connect(function()
+		tween(configuration.spawnPressScale, configuration.spawnPressDuration, Enum.EasingStyle.Quad);
+	end);
+
+	button.MouseButton1Up:Connect(function()
+		tween(hovering and configuration.spawnHoverScale or 1, configuration.spawnHoverDuration, Enum.EasingStyle.Back);
+	end);
+end;
+
 local function tweenSpawnScale(target, duration, easingStyle)
 	if spawnScaleTween then
 		spawnScaleTween:Cancel();
@@ -818,9 +1033,10 @@ spawnButton.Activated:Connect(function()
 	startCooldown(category);
 end);
 
-for _, buttonName in categoryOrder do
-	local button = spawnFrame:WaitForChild('SpawnButtonGrid'):WaitForChild(buttonName);
-	local stroke = button:FindFirstChild('ImageLabel'):FindFirstChildOfClass('UIStroke');
+local function registerCategoryButton(grid, buttonName, onSelect)
+	local button = grid:WaitForChild(buttonName);
+	local image = button:FindFirstChild('ImageLabel');
+	local stroke = image and image:FindFirstChildOfClass('UIStroke');
 	local scale = button:FindFirstChildOfClass('UIScale');
 
 	if not scale then
@@ -843,9 +1059,59 @@ for _, buttonName in categoryOrder do
 	};
 
 	button.Activated:Connect(function()
-		selectCategory(buttonName, false);
+		onSelect(buttonName, false);
 	end);
 end;
+
+local typhoonGrid = typhoonFrame:WaitForChild('SpawnButtonGrid');
+local tornadoGrid = tornadoFrame:WaitForChild('SpawnButtonGrid');
+
+for _, buttonName in categoryOrder do
+	registerCategoryButton(typhoonGrid, buttonName, selectCategory);
+end;
+
+for _, buttonName in tornadoOrder do
+	registerCategoryButton(tornadoGrid, buttonName, selectTornadoCategory);
+end;
+
+tabStates.Typhoon = createTabState(typhoonTabButton);
+tabStates.Tornado = createTabState(tornadoTabButton);
+
+typhoonTabButton.Activated:Connect(function()
+	selectTab('Typhoon', false);
+end);
+
+tornadoTabButton.Activated:Connect(function()
+	selectTab('Tornado', false);
+end);
+
+addButtonEffects(placeButton);
+addButtonEffects(tornadoSpawnButton);
+
+placeButton.Activated:Connect(function()
+	if placingTornado then
+		cancelTornadoPlacement();
+
+		return;
+	end;
+
+	if not TornadoSimulation.BeginPlacement() then return end;
+
+	placingTornado = true;
+	placeLabel.Text = configuration.cancelTargetText;
+	tornadoSpawnButton.Visible = true;
+end);
+
+tornadoSpawnButton.Activated:Connect(function()
+	if not placingTornado then return end;
+	if not TornadoSimulation.Spawn(selectedTornadoName) then return end;
+
+	placingTornado = false;
+	placeButton.Visible = false;
+	tornadoSpawnButton.Visible = false;
+
+	setSpawnMenuShown(false);
+end);
 
 local function refreshCategoryButtons(animate)
 	for _, buttonName in categoryOrder do
@@ -902,6 +1168,9 @@ infill.Size = UDim2.new(0, 0, 1, 0);
 
 updatePoints();
 selectCategory(configuration.defaultCategory, true);
+selectTornadoCategory(configuration.defaultTornadoCategory, true);
+resetTornadoControls();
+selectTab(configuration.defaultTab, true);
 updateMapDestroyed();
 
 task.spawn(function()
@@ -927,6 +1196,14 @@ task.spawn(function()
 			end;
 
 			player:SetAttribute('TyphoonActive', active);
+
+			if not active then
+				resetTornadoControls();
+			end;
+		end;
+
+		if placingTornado and not TornadoSimulation.IsSelectingSpawn() then
+			resetTornadoControls();
 		end;
 
 		setSpawnMenuShown(not active and player:GetAttribute('ReportActive') ~= true);
