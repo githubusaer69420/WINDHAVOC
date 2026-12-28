@@ -301,15 +301,46 @@ local function getStormCategory(kph)
 end;
 
 local decimationCategory = { Key = 'DECIM', Title = 'DECIMATION', Color = Color3.fromRGB(255, 0, 0) };
-local tornadoCategory = { Key = 'EF5', Title = 'EF5 TORNADO', Color = Color3.fromRGB(255, 70, 70) };
+local tornadoCategories = {
+	{ Key = 'TORNADO', MinMph = 0, Title = 'TORNADO', Color = Color3.fromRGB(190, 190, 190), },
+	{ Key = 'EF0', MinMph = 65, Title = 'EF0 TORNADO', Color = Color3.fromRGB(94, 186, 255), },
+	{ Key = 'EF1', MinMph = 86, Title = 'EF1 TORNADO', Color = Color3.fromRGB(80, 230, 170), },
+	{ Key = 'EF2', MinMph = 111, Title = 'EF2 TORNADO', Color = Color3.fromRGB(255, 235, 100), },
+	{ Key = 'EF3', MinMph = 136, Title = 'EF3 TORNADO', Color = Color3.fromRGB(255, 190, 70), },
+	{ Key = 'EF4', MinMph = 166, Title = 'EF4 TORNADO', Color = Color3.fromRGB(255, 140, 50), },
+	{ Key = 'EF5', MinMph = 201, Title = 'EF5 TORNADO', Color = Color3.fromRGB(255, 70, 70), },
+};
+
+local function getTornadoCategory(mph)
+	local result = tornadoCategories[1];
+
+	for _, entry in tornadoCategories do
+		if mph >= entry.MinMph then
+			result = entry;
+		else
+			break;
+		end;
+	end;
+
+	return result;
+end;
 
 local function updateStormInfo()
 	local tornadoActive = TornadoSimulation.IsRunning();
-	local kph, mph = TyphoonSimulation.GetWindspeed();
-	local phase = tornadoActive and TornadoSimulation.GetPhase() or TyphoonSimulation.GetPhase();
+	local kph, mph;
+	local phase;
+
+	if tornadoActive then
+		kph, mph = TornadoSimulation.GetWindspeed();
+		phase = TornadoSimulation.GetPhase();
+	else
+		kph, mph = TyphoonSimulation.GetWindspeed();
+		phase = TyphoonSimulation.GetPhase();
+	end;
+
 	local decimating = not tornadoActive and phase == 'Decimation';
 
-	if decimating or tornadoActive then
+	if decimating then
 		stormMphLabel.Text = 'N/A';
 		stormKmhLabel.Text = 'N/A';
 	else
@@ -317,7 +348,15 @@ local function updateStormInfo()
 		stormKmhLabel.Text = formatNumber(math.floor(kph + 0.5)) .. ' km/h';
 	end;
 
-	local category = tornadoActive and tornadoCategory or decimating and decimationCategory or getStormCategory(kph);
+	local category;
+
+	if tornadoActive then
+		category = getTornadoCategory(math.floor(mph + 0.5));
+	elseif decimating then
+		category = decimationCategory;
+	else
+		category = getStormCategory(kph);
+	end;
 
 	if category.Key ~= currentStormCategory then
 		currentStormCategory = category.Key;
