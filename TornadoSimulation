@@ -11,6 +11,7 @@ local terrain = workspace:WaitForChild('Terrain');
 local player = players.LocalPlayer;
 
 local configuration = {
+	minimumWindMph = 10,
 	spawnPoint = Vector3.new(109.55, 27.45, 49.65),
 	startDelay = 15,
 	cloudLeadTime = 10,
@@ -24,7 +25,12 @@ local configuration = {
 	cloudNormalColor = Color3.fromRGB(255, 255, 255),
 	maximumSizeScale = 75,
 	descendHeight = 100,
+	fadeInHeight = 50,
+	fadeOutHeight = 70,
+	fadeCurve = 3,
 	leanAngle = 18,
+	dropTransparency = 0.97,
+	fadeInSpan = 10,
 	maxEmitterRateScale = 3,
 	lifecycle = {
 		{ time = 0, intensity = 0, width = 0.01, opacity = 0, lift = 1, lean = 0.6, },
@@ -407,6 +413,10 @@ local function tornadoPathHitsBorder(startPosition, endPosition, size, rotation,
 	return false;
 end;
 
+local function flatten(vector)
+	return Vector3.new(vector.X, 0, vector.Z);
+end;
+
 local function findSafeTornadoDirection(position, preferredDirection, size, rotation, overlapParams, castParams, nonQueryableBorderParts)
 	local direction = flatten(preferredDirection);
 
@@ -526,7 +536,7 @@ local function createTornado()
 				emitter = descendant,
 				rate = descendant.Rate,
 			});
-			descendant.Transparency = NumberSequence.new(0.99);
+			descendant.Transparency = NumberSequence.new(1);
 		end;
 	end;
 
@@ -535,12 +545,13 @@ local function createTornado()
 	return true;
 end;
 
-local function updateTornadoVisual(state)
+local function updateTornadoVisual(state, retracting)
 	if not tornadoPart or not tornadoPart.Parent then return end;
 
 	local sizeScale = 1 + state.width * (math.max(configuration.maximumSizeScale, 1) - 1);
 	local lean = math.rad(configuration.leanAngle) * state.lean;
-	local position = tornadoCenter + Vector3.new(0, state.lift * configuration.descendHeight, 0);
+	local height = state.lift * configuration.descendHeight;
+	local position = tornadoCenter + Vector3.new(0, height, 0);
 
 	tornadoPart.Size = Vector3.new(
 		tornadoBaseSize.X * sizeScale,
@@ -551,7 +562,21 @@ local function updateTornadoVisual(state)
 		* CFrame.Angles(lean * travelDirection.Z, 0, -lean * travelDirection.X)
 		* tornadoBaseRotation;
 
-	local transparency = math.clamp(0.99 * (1 - state.opacity), 0, 0.99);
+	local transparency;
+
+	if retracting then
+		local visibility = 1 - smoothStep(height / configuration.fadeOutHeight);
+
+		transparency = 1 - visibility ^ configuration.fadeCurve;
+	else
+		local touchdownIntensity = configuration.lifecycle[2].intensity;
+		local appear = smoothStep((configuration.fadeInHeight - height) / configuration.fadeInSpan);
+		local severity = smoothStep((state.intensity - touchdownIntensity) / (1 - touchdownIntensity));
+
+		transparency = 1 - (1 - configuration.dropTransparency) * appear - configuration.dropTransparency * severity;
+	end;
+
+	transparency = math.clamp(transparency, 0, 1);
 	local rateScale = 1 + state.width * (configuration.maxEmitterRateScale - 1);
 	local sequence = NumberSequence.new(transparency);
 
@@ -843,20 +868,20 @@ local function runTornado()
 			predictedRotation,
 			borderOverlapParams,
 			nonQueryableBorderParts
-		) or tornadoIntersectsBorder(
-			proposedCenter,
-			predictedSize,
-			predictedRotation,
-			borderOverlapParams,
-			nonQueryableBorderParts
-		) or tornadoPathHitsBorder(
-			tornadoCenter,
-			proposedCenter,
-			predictedSize,
-			predictedRotation,
-			borderCastParams,
-			nonQueryableBorderParts
-		) then
+			) or tornadoIntersectsBorder(
+				proposedCenter,
+				predictedSize,
+				predictedRotation,
+				borderOverlapParams,
+				nonQueryableBorderParts
+			) or tornadoPathHitsBorder(
+				tornadoCenter,
+				proposedCenter,
+				predictedSize,
+				predictedRotation,
+				borderCastParams,
+				nonQueryableBorderParts
+			) then
 			forward = findSafeTornadoDirection(
 				tornadoCenter,
 				forward,
@@ -871,7 +896,7 @@ local function runTornado()
 			wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
 				* configuration.depthWander * 2;
 			pathOrigin = tornadoCenter - sideDirection * (wander + lateTurn)
-				- wobble;
+			- wobble;
 			proposedCenter = pathOrigin
 				+ forward * travelled
 				+ sideDirection * (wander + lateTurn)
@@ -894,7 +919,7 @@ local function runTornado()
 		subVortexAngle += configuration.subVortexSpin * deltaTime;
 
 		setPhase(getPhaseAt(elapsed));
-		updateTornadoVisual(state);
+		updateTornadoVisual(state, elapsed > duration / 2);
 
 		if elapsed >= nextScanTime then
 			scanDebris();
@@ -1113,13 +1138,21 @@ function TornadoSimulation.GetWindVelocity(position)
 end;
 
 function TornadoSimulation.GetWindspeed()
-	if currentIntensity <= 0 then
+	if not tornadoPart or not tornadoPart.Parent then
 		return 0, 0;
 	end;
 
 	local mph = currentIntensity * configuration.peakWindMph + translationFactor * configuration.translationWindMph;
 
+	mph = math.max(mph, configuration.minimumWindMph);
+
 	return mph * 1.60934, mph;
+end;
+
+function TornadoSimulation.GetHeight()
+	if not tornadoPart or not tornadoPart.Parent then return nil; end;
+
+	return tornadoPart.Position.Y - tornadoCenter.Y;
 end;
 
 TornadoSimulation.configuration = configuration;
