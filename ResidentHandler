@@ -169,6 +169,9 @@ local configuration = {
 		CAT4 = true,
 		CAT5 = true,
 	},
+	
+	tornadoNoticeHeight = 40,
+	tornadoReactionTime = NumberRange.new(0, 8),
 
 	-- shelter picking when a house is breached
 	shelterCrowdPenalty = 6, -- extra "distance" per resident already inside a candidate shelter
@@ -237,6 +240,7 @@ local destinations = {};
 local shelters = {};
 local doorControllers = {};
 local activeMap = nil;
+local tornadoSeenAt = nil;
 local hookDebrisDamage = nil;
 local endTornadoLift = nil;
 local crossingStopWarningShown = false;
@@ -2179,7 +2183,7 @@ end;
 
 local function isStormActive()
 	if TornadoSimulation.IsRunning() then
-		return true;
+		return tornadoSeenAt ~= nil;
 	end;
 
 	if not TyphoonSimulation.IsRunning() then
@@ -3517,7 +3521,7 @@ local function getThoughtKey(resident)
 	local home = resident.home;
 	local shelter = resident.shelter;
 
-	if TornadoSimulation.IsRunning() then
+	if TornadoSimulation.IsRunning() and tornadoSeenAt then
 		local tornadoPhase = TornadoSimulation.GetPhase();
 
 		resident.lastStormAt = os.clock();
@@ -3663,18 +3667,20 @@ local function updateThoughts()
 end;
 
 local function watchForStorm()
-	local tornadoFormationStartedAt = nil;
-
 	while true do
 		local tornadoRunning = TornadoSimulation.IsRunning();
 		local tornadoPhase = tornadoRunning and TornadoSimulation.GetPhase() or 'Idle';
 		local active = tornadoRunning or isStormActive();
 		local now = os.clock();
 
-		if tornadoPhase == 'Tornado Formation' and not tornadoFormationStartedAt then
-			tornadoFormationStartedAt = now;
-		elseif not tornadoRunning or tornadoPhase == 'Tornado Intensification' then
-			tornadoFormationStartedAt = nil;
+		if not tornadoRunning then
+			tornadoSeenAt = nil;
+		elseif not tornadoSeenAt then
+			local height = TornadoSimulation.GetHeight();
+
+			if height and height <= configuration.tornadoNoticeHeight then
+				tornadoSeenAt = now;
+			end;
 		end;
 
 		if active then
@@ -3715,19 +3721,15 @@ local function watchForStorm()
 
 				if resident.model then
 					if tornadoRunning then
-						if tornadoPhase == 'Tornado Formation' and tornadoFormationStartedAt then
+						if tornadoSeenAt then
 							if not resident.tornadoRetreatAt then
-								resident.tornadoRetreatAt = tornadoFormationStartedAt
-									+ random:NextNumber() * TornadoSimulation.GetFormationDuration();
+								resident.tornadoRetreatAt = tornadoSeenAt
+									+ random:NextNumber(configuration.tornadoReactionTime.Min, configuration.tornadoReactionTime.Max);
 							end;
 
 							if not resident.tornadoRetreatStarted and now >= resident.tornadoRetreatAt then
 								startTornadoRetreat(resident);
 							end;
-						elseif tornadoPhase ~= 'Tornado Disturbance Developing'
-							and tornadoPhase ~= 'Tornado Formation'
-							and not resident.tornadoRetreatStarted then
-							startTornadoRetreat(resident);
 						end;
 					else
 						local shelter = resident.shelter;
