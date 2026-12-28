@@ -178,7 +178,7 @@ local configuration = {
 		CAT4 = true,
 		CAT5 = true,
 	},
-	
+
 	tornadoNoticeHeight = 40,
 	tornadoReactionTime = NumberRange.new(0, 8),
 
