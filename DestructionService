@@ -36,10 +36,10 @@ local configuration = {
 	},
 	wires = {
 		structurePattern = 'pole',
-		segments = 6,
+		segments = 4,
 		minThickness = 0.15,
 		maxSag = 6,
-		lifetime = 120,
+		lifetime = 60,
 		folderName = 'WireSegments',
 		poleFallStaggerMin = 0.2,
 		poleFallStaggerMax = 1.5,
@@ -56,7 +56,7 @@ local configuration = {
 		rattleFrequency = 9,
 		rattleEaseSpeed = 2,
 		rattleMinAmount = 0.01,
-		updateInterval = 0.033,
+		updateInterval = 0.066,
 	},
 	soundGroupName = 'Destruction',
 	launchCategories = {
@@ -76,7 +76,7 @@ local configuration = {
 	support = {
 		touchTolerance = 0.3,
 		groundTolerance = 1,
-		checkInterval = 0.25,
+		checkInterval = 0.5,
 		staggerMin = 0.1,
 		staggerMax = 0.7,
 	},
@@ -123,6 +123,7 @@ local queuedRecords = {};
 local queueHead = 1;
 local queueTail = 0;
 local destroyCredit = 0;
+local lastDestroySound = 0;
 
 local destroyRecordPart;
 local queueDestroy;
@@ -612,7 +613,13 @@ destroyRecordPart = function(record)
 
 	local origin = part.Position;
 
-	SoundService.PlaySoundAtPosition(record.DerivesFrom, origin, configuration.soundGroupName);
+	local now = os.clock();
+
+	if now - lastDestroySound >= 0.04 then
+		lastDestroySound = now;
+
+		SoundService.PlaySoundAtPosition(record.DerivesFrom, origin, configuration.soundGroupName);
+	end;
 
 	local debrisPart;
 
@@ -808,6 +815,7 @@ local function buildWire(rope, container)
 		part.Anchored = true;
 		part.CanCollide = false;
 		part.CastShadow = false;
+		part.CollisionGroup = 'Wires';
 		part.Parent = folder;
 
 		table.insert(group.Segments, part);
@@ -988,8 +996,11 @@ local function buildSupportGraph(structureModel, structureName)
 end;
 
 local function processSupport()
+	local handled = 0;
+
 	for structureName in dirtyStructures do
 		dirtyStructures[structureName] = nil;
+		handled += 1;
 
 		for _, record in findFloating(structureName) do
 			record.Health = 0;
@@ -1004,6 +1015,8 @@ local function processSupport()
 				record
 			);
 		end;
+
+		if handled >= 6 then break end;
 	end;
 end;
 
@@ -1031,6 +1044,43 @@ function DestructionService.SplitWire(segment)
 	end;
 
 	return false;
+end;
+
+function DestructionService.ForceDownAllWires()
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+	local village = currentMap and currentMap:FindFirstChildOfClass('Model');
+
+	if not village then return 0 end;
+
+	for _, child in village:GetChildren() do
+		if child:IsA('Model') then
+			DestructionService.InitStructure(child);
+		end;
+	end;
+
+	local downedCount = 0;
+
+	for _, group in wireGroups do
+		if not group.Finished then
+			local ends = {};
+
+			for part, endState in group.Ends do
+				if endState.State ~= 'Released' then
+					table.insert(ends, part);
+				end;
+			end;
+
+			if #ends > 0 then
+				for _, part in ends do
+					releaseEnd(group, part);
+				end;
+
+				downedCount += 1;
+			end;
+		end;
+	end;
+
+	return downedCount;
 end;
 
 function DestructionService.SetWireWindProvider(provider)
@@ -1139,6 +1189,10 @@ function DestructionService.InitStructure(structureModel)
 
 		structureTable[derivesFrom][part.Name] = record;
 		structureIndex[part.Name] = record;
+		
+		if derivesFrom ~= 'Foundation' then
+			part.CollisionGroup = 'Structure';
+		end; 
 
 		debugPrint('recorded part', part.Name, 'under', derivesFrom, 'with health', maxHealth);
 	end;
@@ -1238,7 +1292,9 @@ function DestructionService.TakeDamage(structureModel, partName, damageNumber)
 
 		debugPrint(partName, 'was destroyed');
 
-		dirtyStructures[structureModel.Name] = true;
+		if record.DerivesFrom == 'Walls' or record.DerivesFrom == 'Roof' then
+			dirtyStructures[structureModel.Name] = true;
+		end;
 
 		return 'Destroyed';
 	end;
