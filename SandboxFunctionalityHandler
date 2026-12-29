@@ -1,6 +1,8 @@
-
 local tweenService = game:GetService('TweenService');
 local replicatedStorage = game:GetService('ReplicatedStorage');
+local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
+
+local PlacementService = require(game:GetService('ReplicatedStorage'):WaitForChild('PlacementService'));
 
 local mainMenuGui = script.Parent;
 
@@ -234,6 +236,31 @@ local function moveCameraDown()
 	);
 end;
 
+local function createUntitledMap()
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	if not currentMap then
+		currentMap = Instance.new('Folder');
+		currentMap.Name = 'CurrentMap';
+		currentMap.Parent = workspace;
+	end;
+
+	DestructionService.Reset();
+
+	for _, child in currentMap:GetChildren() do
+		if child.Name == 'Debris' then
+			child:ClearAllChildren();
+		else
+			child:Destroy();
+		end;
+	end;
+
+	local untitledMap = Instance.new('Model');
+
+	untitledMap.Name = 'Untitled map';
+	untitledMap.Parent = currentMap;
+end;
+
 local function openSandboxMode()
 	if transitioning or sandboxModeOpen then return end;
 
@@ -263,6 +290,8 @@ local function openSandboxMode()
 
 	task.wait(configuration.cameraSnapDelay);
 
+	createUntitledMap();
+
 	moveCameraUp();
 
 	local completedId;
@@ -291,6 +320,7 @@ local function openSandboxMode()
 	end;
 
 	sandboxModeOpen = true;
+	PlacementService.SetEnabled(true);
 	transitioning = false;
 	cameraControlEvent:Fire(true);
 end;
@@ -300,7 +330,9 @@ local function closeSandboxMode()
 
 	transitioning = true;
 	cameraControlEvent:Fire(false);
-
+	PlacementService.Cancel();
+	PlacementService.SetEnabled(false);
+	
 	local modeState = tween(
 		sandboxModeFrame,
 		configuration.modeOutDuration,
@@ -400,6 +432,14 @@ for modelName, building in GameData.Buildings do
 	setLabelText(clone, 'Category', building.Category);
 
 	clone.Parent = spawnScroll;
+	
+	local selectButton = clone:IsA('TextButton') and clone or clone:FindFirstChildWhichIsA('TextButton', true);
+
+	if selectButton then
+		selectButton.Activated:Connect(function()
+			PlacementService.Start(modelName);
+		end);
+	end;
 
 	table.insert(buildingFrames, {
 		Frame = clone,
