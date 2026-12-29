@@ -1,0 +1,121 @@
+local TropicalTornadoes = {};
+
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local players = game:GetService('Players');
+
+local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
+local template = replicatedStorage:WaitForChild('TornadoSimulation');
+local player = players.LocalPlayer;
+local random = Random.new();
+
+local configuration = {
+	spawnChance = 1 / 15,
+	rollIntervalMin = 10,
+	rollIntervalMax = 15,
+	maxPerTyphoon = 3,
+	minimumRank = 1,
+	maximumRank = 5,
+	checkRate = 0.25,
+	spawnAboveMph = 20,
+	releaseAtMph = 50,
+	weakeningPhases = {
+		['Typhoon Weakening'] = true,
+		['Winds Subsiding'] = true,
+		['Typhoon Dissipation'] = true,
+	},
+};
+
+local active = {};
+local currentRun = 0;
+
+local function getSpawnPoint(spawnPoint)
+	local cameraPart = workspace:FindFirstChild('CameraPart');
+
+	if not cameraPart then return spawnPoint; end;
+
+	return Vector3.new(cameraPart.Position.X, spawnPoint.Y, spawnPoint.Z);
+end;
+
+local function spawnTornado()
+	local simulation = require(template:Clone());
+	local spawnPoint = getSpawnPoint(simulation.configuration.spawnPoint);
+
+	local rank = random:NextInteger(configuration.minimumRank, configuration.maximumRank);
+
+	if not simulation.StartTropical(spawnPoint, 'EF' .. rank) then return false; end;
+
+	table.insert(active, simulation);
+
+	player:SetAttribute('SessionTropicalTornadoes', (player:GetAttribute('SessionTropicalTornadoes') or 0) + 1);
+	player:SetAttribute('SessionTropicalTornadoRank', math.max(player:GetAttribute('SessionTropicalTornadoRank') or 0, rank));
+
+	return true;
+end;
+
+local function releaseAll()
+	for _, simulation in active do
+		simulation.Release();
+	end;
+end;
+
+function TropicalTornadoes.Begin()
+	currentRun += 1;
+
+	local run = currentRun;
+
+	task.spawn(function()
+		local spawned = 0;
+		local seenActive = false;
+		local nextRoll = os.clock() + random:NextNumber(configuration.rollIntervalMin, configuration.rollIntervalMax);
+
+		while run == currentRun do
+			task.wait(configuration.checkRate);
+
+			local phase = TyphoonSimulation.GetPhase();
+			local _, mph = TyphoonSimulation.GetWindspeed();
+
+			if phase ~= 'Idle' then
+				seenActive = true;
+			elseif seenActive then
+				break;
+			end;
+
+			if configuration.weakeningPhases[phase] and mph <= configuration.releaseAtMph then
+				break;
+			end;
+
+			if os.clock() < nextRoll then continue; end;
+
+			nextRoll = os.clock() + random:NextNumber(configuration.rollIntervalMin, configuration.rollIntervalMax);
+
+			if phase == 'Idle' or phase == 'Decimation' or spawned >= configuration.maxPerTyphoon then continue; end;
+			if mph <= configuration.spawnAboveMph then continue; end;
+
+			if random:NextNumber() < configuration.spawnChance and spawnTornado() then
+				spawned += 1;
+			end;
+		end;
+
+		if run == currentRun then
+			releaseAll();
+		end;
+	end);
+end;
+
+function TropicalTornadoes.GetActive()
+	return active[1];
+end;
+
+function TropicalTornadoes.IsRunning()
+	for index = #active, 1, -1 do
+		if not active[index].IsRunning() then
+			table.remove(active, index);
+		end;
+	end;
+
+	return #active > 0;
+end;
+
+TropicalTornadoes.configuration = configuration;
+
+return TropicalTornadoes;
