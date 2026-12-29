@@ -12,10 +12,14 @@ local player = players.LocalPlayer;
 local configuration = {
 	developerNames = {
 		'Sj0ppiedep0ppie',
+		'mepoorweh_noo',
+		'qil0yn'
 	},
 	developerIds = {},
 	strongestStormAttribute = 'StrongestStorm',
 	strongestStormValue = 'CAT5',
+	pointsAttributeName = 'DestructionPoints',
+	maxPoints = 1e12, -- matches maxPoints in DataHandlerServer
 };
 
 local fastProfile = {
@@ -52,6 +56,27 @@ local commands = {
 		Kind = 'decimation',
 		Options = {},
 	},
+};
+
+local function givePoints(argument)
+	local amount = tonumber(argument);
+
+	if not amount or amount ~= amount then return end;
+
+	amount = math.floor(amount);
+
+	local current = player:GetAttribute(configuration.pointsAttributeName) or 0;
+
+	player:SetAttribute(
+		configuration.pointsAttributeName,
+		math.clamp(current + amount, 0, configuration.maxPoints)
+	);
+end;
+
+-- commands that take an argument: "<name> <argument>"
+local argumentCommands = {
+	['givepoints'] = givePoints,
+	['dp'] = givePoints,
 };
 
 local inPlay = false;
@@ -107,8 +132,19 @@ player.Chatted:Connect(function(message)
 	local normalized = string.gsub(trimmed, '%s+', ' ');
 	local command = commands[normalized];
 
-	if not command then return end;
+	if command then
+		if not isDeveloper() then return end;
+
+		runCommand(command);
+
+		return;
+	end;
+
+	local name, argument = string.match(normalized, '^(%S+) (.+)$');
+	local handler = name and argumentCommands[name];
+
+	if not handler then return end;
 	if not isDeveloper() then return end;
 
-	runCommand(command);
+	handler(argument);
 end);
