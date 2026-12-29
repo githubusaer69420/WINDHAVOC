@@ -782,8 +782,14 @@ local function getPreloadAssets(container)
 	return assets;
 end;
 
+local function isMapLoaded(map)
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	return loadedMapId == map.Id and currentMap ~= nil and currentMap:FindFirstChild(map.Id) ~= nil;
+end;
+
 local function estimateMapLoadDuration(map)
-	if loadedMapId == map.Id and not selectorConfiguration.reloadSameMap then
+	if isMapLoaded(map) and not selectorConfiguration.reloadSameMap then
 		return selectorConfiguration.minimumEstimatedLoadSeconds;
 	end;
 
@@ -841,7 +847,7 @@ local function beginLoad(map)
 	resetProgress();
 
 	task.spawn(function()
-		if loadedMapId ~= map.Id or selectorConfiguration.reloadSameMap then
+		if not isMapLoaded(map) or selectorConfiguration.reloadSameMap then
 			local clone = swapMap(map);
 
 			preloadMap(clone);
@@ -931,7 +937,7 @@ local function loadSilently(map)
 	loading = true;
 
 	task.spawn(function()
-		if loadedMapId ~= map.Id or selectorConfiguration.reloadSameMap then
+		if not isMapLoaded(map) or selectorConfiguration.reloadSameMap then
 			local clone = swapMap(map);
 
 			preloadMap(clone);
