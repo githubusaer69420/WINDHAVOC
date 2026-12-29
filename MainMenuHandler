@@ -200,6 +200,10 @@ local function fadeMainMenuGradientAfterDelay()
 	end);
 end;
 
+player:GetAttributeChangedSignal('MainMenuGradientFadeRequested'):Connect(function()
+	fadeMainMenuGradientAfterDelay();
+end);
+
 generalLoadEvent.Event:Connect(function(headingTo)
 	if headingTo == 'Main Menu' then
 		resetMainMenuGradient();
@@ -556,6 +560,7 @@ local function startPlay()
 	if playStarted then return end;
 
 	playStarted = true;
+	fadeMainMenuGradientAfterDelay();
 	task.spawn(stopMenuMusic);
 
 	if cameraTween then
