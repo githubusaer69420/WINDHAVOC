@@ -903,22 +903,22 @@ GameData.DefaultStormNews = {
 };
 
 GameData.ReporterNames = {
-	'Maria Delgado',
-	'Tomas Reyes',
-	'Ana Villanueva',
-	'Jun Park',
-	'Sofia Lim',
-	'Marcus Hale',
-	'Elena Cruz',
-	'Daniel Okafor',
+	'Mary Johnson',
+	'Robert Miller',
+	'Jennifer Davis',
+	'Michael Anderson',
+	'Sarah Thompson',
+	'David Wilson',
+	'Emily Parker',
+	'John Sullivan',
 };
 
 GameData.OfficialNames = {
-	'Mayor Elaine Rivas',
-	'Emergency Management Director Paul Navarro',
-	'Fire Chief Teodoro Lacson',
-	'Regional Weather Coordinator Dr. Amara Quinn',
-	'Public Works Commissioner Helen Barros',
+	'Mayor Margaret Collins',
+	'Emergency Management Director James Whitaker',
+	'Fire Chief William Harper',
+	'Chief Meteorologist Dr. Elizabeth Carter',
+	'Public Works Commissioner Susan Bennett',
 };
 
 GameData.StructureGroups = {
@@ -991,168 +991,168 @@ GameData.Buildings = {
 GameData.NewsTemplates = {
 	[1] = {
 		Titles = {
-			'{storm} Passes {map} With Little Damage',
-			'{map} Escapes {storm} Largely Unharmed',
-			'{storm} Brings Rain And Gusts To {map}',
-			'Minor Disruption In {map} As {storm} Moves Through',
+			'{map} Dodges The Worst As {storm} Moves On',
+			'"We Got Lucky": {storm} Spares {map}',
+			'{storm} Rattles Windows, But {map} Holds Firm',
+			'Branches Down, Spirits Up In {map} After {storm}',
 		},
 		Ledes = {
-			'{storm} moved across {place} with winds of up to {kph} km/h ({mph} mph), but left almost no lasting damage, officials said.',
-			'The {stormLower} brought rain and gusty winds to {place} this week, but {settlement} came through largely unscathed.',
+			'Porch furniture tipped over and rain came down in sheets as the {stormLower} brushed past {place}, with winds reaching {kph} km/h ({mph} mph). By the time the skies cleared, most of {settlement} had little more than puddles and fallen branches to show for it.',
+			'{residents} spent anxious hours listening to the wind as the {stormLower} passed {place}, packing gusts of up to {kph} km/h ({mph} mph). Daylight brought relief: {settlement} is still standing.',
 		},
 		Damages = {
-			'No homes, stores or schools were reported destroyed. The only problems so far have been loose branches and scattered debris on a few streets. {utilities} {tanks}',
-			'Crews reported nothing worse than fallen branches and some loose debris. {utilities} {tanks}',
+			'No homes, stores or schools have been reported destroyed. Yards and side streets are littered with leaves, twigs and the occasional runaway trash can. {utilities} {tanks}',
+			'A walk through the neighborhood turns up snapped branches, scattered shingles and not much else. {utilities} {tanks}',
 		},
 		Officials = {
-			'"We were prepared for something much worse," said {official}. "A few downed lines and some debris is a very good outcome for {place}."',
-			'"This is about as light as it gets," {official} told reporters. "Crews are out checking, but we do not expect any lasting problems."',
+			'"We were braced for a long night, and we are very glad it did not turn into one," said {official}. "{place} did well."',
+			'"I\'ll take a yard full of branches over the alternative any day," {official} told reporters. "Crews are making their rounds now."',
 		},
 		Responses = {
-			'Crews were out early clearing branches from roads and checking the power network. No shelters were needed, and {residents} were able to go about their day.',
-			'Public works teams spent the morning clearing small amounts of debris. No injuries were reported, and normal activity is already resuming across {settlement}.',
+			'By mid-morning, neighbors were out with rakes and contractor bags while work crews cleared the gutters. Coffee was brewing, doors were open and {settlement} was getting back to its routine.',
+			'Road crews moved from block to block hauling away limbs. No injuries have been reported, and shop owners were already flipping their signs back to "Open."',
 		},
 		Outlooks = {
-			'Forecasters say the {stormLower} is moving away from {place}, and calmer conditions are expected later today. {outlet} will continue to follow any updates.',
-			'Officials say there is no need for further action, though residents are asked to report any loose wires they come across. {outlet} will bring you more if the situation changes.',
+			'Forecasters expect conditions to keep improving through the day. Residents should still steer clear of any sagging or downed wires. {outlet} will have updates if anything changes.',
+			'The {stormLower} is pulling away from {place}, and calmer weather is on the way. Stay with {outlet} for the latest.',
 		},
 	},
 	[2] = {
 		Titles = {
-			'{storm} Causes Minor Damage In {map}',
-			'{map} Sees Scattered Damage After {storm}',
-			'{storm} Leaves A Light Mark On {map}',
+			'{storm} Leaves Its Mark On {map}',
+			'Cleanup Underway In {map} After {storm}',
+			'Torn Shingles And Long Nights: {map} After {storm}',
 		},
 		Ledes = {
-			'{storm} swept across {place} with winds of up to {kph} km/h ({mph} mph), causing scattered damage but sparing most of {settlement}.',
-			'A {stormLower} brought strong gusts to {place}, damaging a small number of structures while most of {settlement} stayed intact.',
+			'The morning after the {stormLower}, the sound across {place} is hammers and chainsaws. Winds of up to {kph} km/h ({mph} mph) peeled away shingles and left pockets of damage around {settlement}.',
+			'It started as a steady howl and ended with debris across front lawns. The {stormLower} swept through {place} with winds reaching {kph} km/h ({mph} mph), hitting some blocks while leaving their neighbors untouched.',
 		},
 		Damages = {
 			'About {percent}% of the area was affected. Among the losses were {facilities}. {utilities} {tanks}',
-			'Damage was limited and spread out, with roughly {percent}% of the area affected. Among the losses were {facilities}. {utilities} {tanks}',
+			'Early surveys put the damage at roughly {percent}% of the area. Crews have counted {facilities} among the losses. {utilities} {tanks}',
 		},
 		Officials = {
-			'"It could have been far worse," said {official}. "Most of {place} is intact, and the damage we do have is manageable."',
-			'"Our crews are already working through the affected areas," said {official}. "We expect repairs to move quickly."',
+			'"Most of {place} made it through in one piece," said {official}. "For the families who didn\'t, help is already on the way."',
+			'"You could hear things hitting the walls all night," said {official}. "This morning we are taking stock, one street at a time."',
 		},
 		Responses = {
-			'Crews began clearing roads and tarping damaged roofs within hours. A small number of residents were checked on by volunteers, and no major evacuations were needed.',
-			'Repair teams are working street by street while neighbors help clear debris. Authorities say most of {settlement} is already back to normal.',
+			'Blue tarps are going up over damaged roofs as volunteers go door to door checking on older neighbors. Much of {settlement} is already open for business.',
+			'Neighbors who barely waved last week are now sharing ladders and extension cords. Repair crews are working alongside them to clear the streets.',
 		},
 		Outlooks = {
-			'Forecasters say the {stormLower} has weakened and is moving away from {place}. Repairs are expected to take a few days. {outlet} will continue to follow this story.',
-			'Officials expect the clean-up to be finished within the week, and insurance assessors will visit the affected properties soon. {outlet} will bring you more as it happens.',
+			'With the {stormLower} moving away from {place}, attention turns to repairs, which are expected to take several days. {outlet} will continue to follow this story.',
+			'Officials expect most of the cleanup to wrap up within the week. Residents are urged to photograph any damage before making repairs. {outlet} will bring you more as it comes in.',
 		},
 	},
 	[3] = {
 		Titles = {
-			'{storm} Damages Parts Of {map}',
-			'{map} Counts The Cost After {storm}',
-			'{storm} Batters {map}',
+			'"It Sounded Like A Freight Train": {storm} Batters {map}',
+			'{map} Wakes To Broken Roofs After {storm}',
+			'{storm} Carves A Path Of Damage Through {map}',
 		},
 		Ledes = {
-			'{storm} battered {place} with winds of up to {kph} km/h ({mph} mph), damaging a significant number of buildings across {settlement}.',
-			'A {stormLower} tore across {place}, leaving damage in several districts while other parts of {settlement} were spared.',
+			'Glass crunches underfoot on streets that were quiet just a day ago. The {stormLower} battered {place} with winds of up to {kph} km/h ({mph} mph), ripping into buildings across {settlement}.',
+			'Families huddled in hallways and bathrooms as the {stormLower} bore down on {place}. With winds reaching {kph} km/h ({mph} mph), it left a patchwork of wrecked and spared properties across {settlement}.',
 		},
 		Damages = {
-			'Roughly {percent}% of the area was damaged. Among the losses were {facilities}. {utilities} {tanks}',
-			'Officials estimate that {percent}% of {place} was damaged in the storm. Among the losses were {facilities}. {utilities} {tanks}',
+			'Roughly {percent}% of the area was damaged. Splintered lumber and twisted siding now mark where the storm hit hardest, with {facilities} among the losses. {utilities} {tanks}',
+			'Officials estimate that {percent}% of {place} sustained damage, including the loss of {facilities}. {utilities} {tanks}',
 		},
 		Officials = {
-			'"This was a serious storm and many families have lost something," said {official}. "We will be with them every step of the recovery."',
-			'"The damage is real, but so is the community response," said {official}. "{folk} have been helping each other since the winds dropped."',
+			'"I watched people hug in the middle of the street this morning," said {official}. "They\'ve lost a lot, but they have not lost each other."',
+			'"This was a serious blow," said {official}. "{folk} are tough, but nobody should have to rebuild alone."',
 		},
 		Responses = {
-			'Emergency crews and volunteers spent the hours after the storm clearing roads and checking damaged buildings. Temporary shelters have opened for families who cannot return home, and relief supplies are being handed out across {settlement}.',
-			'Clean-up teams moved in as soon as the winds dropped, cutting through fallen debris and tarping broken roofs. A hotline has been set up for residents who need help.',
+			'Shelters have opened for families who cannot go home, and volunteers are handing out bottled water, blankets and sandwiches. Across {settlement}, people are sifting through wet belongings for anything worth saving.',
+			'Chainsaws started at first light as crews cut through fallen debris to reopen roads. A relief line has been set up for residents who need food, shelter or help checking on loved ones.',
 		},
 		Outlooks = {
-			'Forecasters say the {stormLower} has weakened and is moving away from {place}, but loose debris and damaged lines remain a danger. Repairs are expected to take several weeks. {outlet} will continue to follow this story.',
-			'A full damage report will be released once every street has been surveyed. For now, {residents} are urged to stay clear of damaged buildings. {outlet} will bring you more as it happens.',
+			'The {stormLower} has moved away from {place}, but exposed nails, unstable walls and damaged lines remain a danger. Repairs could take weeks. {outlet} will stay on this story.',
+			'A street-by-street damage survey is underway. Until it is finished, {residents} are asked to keep away from damaged buildings. {outlet} will bring you more as it happens.',
 		},
 	},
 	[4] = {
 		Titles = {
-			'{storm} Hits {map} Hard',
-			'{storm} Tears Through {map}',
-			'{map} Reels After {storm} Strike',
-			'{folk} Left Stunned As {storm} Slams {map}',
+			'"We Thought The Walls Would Go": {storm} Slams {map}',
+			'{storm} Tears {map} Apart',
+			'Homes Gutted, Streets Buried As {storm} Hits {map}',
+			'{folk} Pick Through The Wreckage After {storm}',
 		},
 		Ledes = {
-			'{storm} slammed into {place} with winds of up to {kph} km/h ({mph} mph), leaving large parts of {settlement} damaged and many streets blocked.',
-			'A powerful {stormLower} tore through {place}, damaging or destroying a large share of the buildings in {settlement}.',
+			'Where kitchens and bedrooms stood yesterday, there are now open walls and soaked insulation. The {stormLower} slammed into {place} with winds of up to {kph} km/h ({mph} mph), leaving large parts of {settlement} in shambles.',
+			'The roar lasted for hours. When {residents} finally stepped outside, the {stormLower} and its {kph} km/h ({mph} mph) winds had left much of {place} hard to recognize.',
 		},
 		Damages = {
-			'Around {percent}% of the area was damaged or destroyed, including {facilities}. {utilities} {tanks}',
-			'Officials say {percent}% of {place} was lost. Among the losses were {facilities}. {utilities} {tanks}',
+			'Around {percent}% of the area was damaged or destroyed, including {facilities}. Many streets are choked with lumber, metal and household belongings. {utilities} {tanks}',
+			'Officials say {percent}% of {place} was lost, with {facilities} among the casualties of the storm. {utilities} {tanks}',
 		},
 		Officials = {
-			'"This is one of the worst storms we have faced," said {official}. "Many families have lost their homes, and our first priority is getting them safe and sheltered."',
-			'"The damage is widespread and it will take time to count it all," said {official}. "We are asking for patience while crews work through every street."',
+			'"I have met people this morning who have only the clothes they are wearing," said {official}. "Getting them somewhere warm and safe comes first."',
+			'"This is one of the worst nights {place} has ever been through," said {official}, pausing to look down a debris-filled street. "It will take a long time to put right."',
 		},
 		Responses = {
-			'Emergency crews, volunteers and utility workers spent the hours after the storm clearing roads and searching damaged buildings. Temporary shelters have opened for families who cannot return home, and food, water and blankets are being distributed across {settlement}.',
-			'Rescue and recovery teams went door to door to confirm that residents were safe. Volunteers from across the region have arrived with generators, water and hot meals.',
+			'Rescue teams are calling out at every damaged doorway and marking each building once it has been searched. Shelters are filling quickly as trucks arrive with water, cots and hot meals.',
+			'Utility workers, firefighters and volunteers are working shoulder to shoulder to open the roads. At the shelters, families crowd around the few working phones, trying to reach relatives.',
 		},
 		Outlooks = {
-			'Forecasters say the {stormLower} has weakened and is moving away from {place}, but flooding, loose debris and damaged power lines will remain a danger for days. Rebuilding is expected to take months. {outlet} will continue to follow this story.',
-			'Insurance assessors, engineers and relief agencies are expected to arrive in the coming days. Authorities say {settlement} will recover, though many families face a long road ahead. {outlet} will bring you more as it happens.',
+			'The {stormLower} is moving away from {place}, but flooding, loose debris and damaged power lines will remain hazards for days. Rebuilding is expected to take months. {outlet} will continue to follow this story.',
+			'Engineers and relief agencies are due in the coming days. For many families in {settlement}, the road home will be a long one. {outlet} will bring you more as it happens.',
 		},
 	},
 	[5] = {
 		Titles = {
-			'{storm} Devastates {map}',
-			'{map} Left In Ruins By {storm}',
-			'Destruction Across {map} After {storm}',
-			'{map} Wrecked As {storm} Makes Landfall',
+			'"There\'s Nothing To Go Back To": {storm} Devastates {map}',
+			'{map} In Ruins After {storm}',
+			'Block After Block Destroyed As {storm} Ravages {map}',
+			'A Night {map} Will Never Forget',
 		},
 		Ledes = {
-			'{storm} devastated {place} with winds of up to {kph} km/h ({mph} mph), destroying most of the buildings in {settlement}.',
-			'A violent {stormLower} ripped through {place}, leaving only scattered structures standing across {settlement}.',
+			'Front steps lead up to empty foundations across much of {place} this morning. The {stormLower} ripped through with winds of up to {kph} km/h ({mph} mph), destroying most of the buildings in {settlement}.',
+			'Survivors are climbing over what used to be their neighbors\' roofs. The {stormLower}, with winds reaching {kph} km/h ({mph} mph), has left only scattered structures standing in {place}.',
 		},
 		Damages = {
-			'An estimated {percent}% of the area was destroyed, including {facilities}. {utilities} {tanks}',
-			'Officials say {percent}% of {place} is gone. Among the losses were {facilities}. {utilities} {tanks}',
+			'An estimated {percent}% of the area was destroyed, including {facilities}. Family photos, mattresses and broken furniture lie strewn across the debris. {utilities} {tanks}',
+			'Officials say {percent}% of {place} is gone. The list of losses includes {facilities}. {utilities} {tanks}',
 		},
 		Officials = {
-			'"I have not seen destruction on this scale in {place}," said {official}. "Entire streets are gone, and our focus is on search and rescue."',
-			'"This is a disaster," said {official}. "We are asking everyone to stay away from damaged areas while crews search for anyone who needs help."',
+			'"I have lived here a long time, and I could not tell which street I was on," said {official}. "Our focus right now is search and rescue."',
+			'"Please do not go back in there," {official} urged residents. "What is still standing may not stay standing."',
 		},
 		Responses = {
-			'Search teams worked through the night, going through the wreckage to confirm that residents were safe. Large shelters have opened for the thousands of people who lost their homes, and aid is being flown in from neighboring regions.',
-			'Rescue crews, volunteers and military engineers are clearing the main roads so aid can reach {settlement}. Hospitals and shelters are under heavy strain.',
+			'Search teams worked through the night by flashlight, stopping every few minutes to listen for voices. Emergency shelters are overflowing, and aid is arriving from neighboring communities.',
+			'Rescue crews and volunteers are clearing a single lane at a time so ambulances and supply trucks can get into {settlement}. Hospitals and shelters are under heavy strain.',
 		},
 		Outlooks = {
-			'Forecasters say the {stormLower} has finally weakened, but officials warn that flooding and unstable buildings remain a serious danger. Recovery is expected to take years. {outlet} will continue to follow this story.',
-			'Officials have declared a state of emergency for {place}. A full damage report will be released in the coming weeks, and {residents} are urged to follow updates from local authorities. {outlet} will bring you more as it happens.',
+			'Though the {stormLower} has weakened, officials warn that flooding and unstable buildings are still a serious danger. Recovery is expected to take years. {outlet} will continue to follow this story.',
+			'A state of emergency has been declared for {place}. {residents} are urged to follow instructions from local authorities. {outlet} will bring you more as it happens.',
 		},
 	},
 	[6] = {
 		Titles = {
-			'{storm} Flattens {map}',
-			'{map} Wiped Out By {storm}',
-			'Catastrophe In {map} As {storm} Levels {settlement}',
-			'Nothing Left Standing In {map} After {storm}',
+			'{map} Is Gone: {storm} Leaves Nothing Behind',
+			'{storm} Wipes {map} Off The Map',
+			'"It\'s All Gone": {storm} Levels {map}',
+			'Silence In {map} After {storm}',
 		},
 		Ledes = {
-			'{storm} flattened {place} with winds of up to {kph} km/h ({mph} mph), leaving almost nothing standing in {settlement}.',
-			'A catastrophic {stormLower} swept across {place}, erasing nearly every building in {settlement}.',
+			'There are no street signs left to say where you are. The {stormLower} flattened {place} with winds of up to {kph} km/h ({mph} mph), leaving almost nothing standing in {settlement}.',
+			'From one end of {place} to the other, the view is the same: broken concrete, shredded wood and bare ground. The {stormLower} and its {kph} km/h ({mph} mph) winds erased nearly every building in {settlement}.',
 		},
 		Damages = {
-			'Roughly {percent}% of the area was destroyed, including {facilities}. {utilities} {tanks}',
-			'Officials say {percent}% of {place} has been wiped out. Among the losses were {facilities}. {utilities} {tanks}',
+			'Roughly {percent}% of the area was destroyed, including {facilities}. Entire blocks have been reduced to piles no taller than a person\'s waist. {utilities} {tanks}',
+			'Officials say {percent}% of {place} has been wiped out, with {facilities} among the losses. {utilities} {tanks}',
 		},
 		Officials = {
-			'"There is almost nothing left to describe," said {official}. "This is the worst disaster in the history of {place}."',
-			'"We are dealing with a catastrophe," said {official}. "Every available team has been sent in, and we will not stop until everyone is accounted for."',
+			'"I don\'t have words for this," said {official}, voice breaking. "We will not stop until everyone is accounted for."',
+			'"This is the darkest day in the history of {place}," said {official}. "Every team we have is out there right now."',
 		},
 		Responses = {
-			'Search and rescue teams, military engineers and international aid workers are combing through the wreckage. Emergency camps have been set up outside {settlement} for the people who lost everything.',
-			'Aid convoys are making their way through blocked roads while rescue teams search the rubble. Officials say it may be days before the full extent of the loss is known.',
+			'Rescuers and search dogs are picking through the rubble, calling for quiet at any hint of a sound. Tent camps are going up outside {settlement} for people who lost everything.',
+			'Aid convoys are inching along blocked roads while survivors share what food and water they have. Officials say it may be days before the full extent of the loss is known.',
 		},
 		Outlooks = {
-			'Forecasters say the {stormLower} has finally moved on, but there is little left of {place} to protect from what comes next. Rebuilding {settlement} is expected to take years. {outlet} will continue to follow this story.',
-			'A national emergency has been declared and relief agencies are mobilizing across the region. {outlet} will bring you more as it develops.',
+			'The {stormLower} has moved on, leaving {place} exposed to whatever weather comes next. Rebuilding is expected to take years. {outlet} will continue to follow this story.',
+			'A national emergency has been declared and relief agencies are mobilizing. {outlet} will stay with {settlement} as this story develops.',
 		},
 	},
 };
@@ -1160,15 +1160,37 @@ GameData.NewsTemplates = {
 GameData.OutletName = 'Roblox News';
 
 GameData.TornadoNewsTitles = {
-	'Tornadoes Strike {map}',
-	'Tornado Damage Reported In {map}',
-	'{map} Counts The Cost After Tornado Activity',
+	'"Get Down!": Tornadoes Tear Into {map}',
+	'Twisters Leave Trail Of Wreckage In {map}',
+	'{map} Picks Up The Pieces After Tornado Strike',
 };
 
 GameData.CombinedNewsTitles = {
-	'{map} Assesses Tropical Cyclone And Tornado Damage',
-	'Tropical Cyclone And Tornado Activity Hits {map}',
-	'Tornadoes Follow Tropical Cyclone Activity In {map}',
+	'First The Winds, Then The Twisters: {map} Takes A Double Blow',
+	'{map} Reeling From Violent Storm And Tornadoes',
+	'No Time To Recover As Tornadoes Add To Storm Damage In {map}',
+};
+
+GameData.TropicalTornadoNews = {
+	Titles = {
+		'Tornadoes Drop From The Storm Over {map}',
+		'"It Came Out Of Nowhere": Tornado Strikes {map} Mid-Storm',
+		'{map} Hit By Twisters Hidden In The Rain',
+		'Sirens In The Downpour: Tornadoes Rip Through {map}',
+	},
+	Openers = {
+		'As if the wind and rain were not enough, {count} dropped out of the storm over {place}. The strongest was rated {rating}.',
+		'Residents bracing against the storm got only moments of warning when {count} touched down in {place}, the strongest rated {rating}.',
+	},
+	Witnesses = {
+		'"I thought it was just another gust, until I saw the roof across the street go up," one resident said.',
+		'Witnesses described a dark, twisting column half hidden behind sheets of rain, followed by a roar that drowned out the storm itself.',
+		'"We were watching the water, not the sky," said one resident, still shaken. "Then everything started spinning."',
+	},
+	Officials = {
+		'"Tornadoes inside a storm like this are very hard to see coming," said {official}. "Crews are now checking the paths they left behind."',
+		'"Anyone riding out a storm should get to an interior room on the lowest floor," said {official}. "Today showed why."',
+	},
 };
 
 return GameData;
