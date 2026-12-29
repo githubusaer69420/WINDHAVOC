@@ -11,11 +11,13 @@ local terrain = workspace:WaitForChild('Terrain');
 local player = players.LocalPlayer;
 
 local configuration = {
-	minimumWindMph = 10,
+	minimumWindMph = 0,
+	tropicalHoldTime = 72,
+	tropicalReleaseRate = 4,
 	spawnPoint = Vector3.new(109.55, 27.45, 49.65),
 	startDelay = 15,
 	cloudLeadTime = 10,
-	skyDarkenDuration = 15,
+	skyDarkenDuration = 8,
 	skyRestoreDuration = 14,
 	cloudStormCover = 0.95,
 	cloudStormDensity = 0.8,
@@ -112,10 +114,27 @@ local configuration = {
 		EF4 = 195,
 		EF5 = 265,
 	},
+	tropicalTimeScale = 0.35,
+	dissipateRate = 5,
+	tropicalMaxLiftedParts = 40,
+	tropicalMaxDamageAttempts = 45,
+	formationRate = 2,
+	minimumDamageExcess = 0.2,
+	categoryThresholdScale = {
+		EF0 = 0.55,
+		EF1 = 0.65,
+		EF2 = 0.8,
+		EF3 = 0.9,
+		EF4 = 1,
+		EF5 = 1,
+	},
 };
 
 local running = false;
+local released = false;
 local currentPhase = 'Idle';
+local tropical = false;
+local dissipating = false;
 local clouds = nil;
 local restCloudState = nil;
 local activeCloudTween = nil;
@@ -140,6 +159,7 @@ local currentCoreRadius = configuration.coreRadiusMin;
 local subVortexAngle = 0;
 local lifecycleSlopes = {};
 local categoryScale = 1;
+local thresholdScale = 1;
 
 local function setPhase(phase)
 	currentPhase = phase;
@@ -682,7 +702,7 @@ local function damageNearbyStructures()
 			if not record or record.AlreadyDestroyed then continue end;
 
 			local _, mph = sampleWind(entry.position);
-			local threshold = configuration.failureThresholdMph[entry.category] * entry.resistance;
+			local threshold = configuration.failureThresholdMph[entry.category] * entry.resistance * thresholdScale;	
 
 			if mph > threshold then
 				table.insert(candidates, {
@@ -716,8 +736,8 @@ local function damageNearbyStructures()
 			damage = maxHealth * configuration.instantDestroyHealthScale;
 		else
 			local range = math.max(configuration.instantDestroyMph - candidate.threshold, 1);
-			local excess = math.clamp((candidate.mph - candidate.threshold) / range, 0.05, 1);
-
+			local excess = math.clamp((candidate.mph - candidate.threshold) / range, configuration.minimumDamageExcess, 1);
+			
 			damage = maxHealth * excess ^ configuration.damageCurve * configuration.damageRate * configuration.damageInterval;
 		end;
 
@@ -803,24 +823,34 @@ local function updateLiftedParts(deltaTime)
 end;
 
 local function runTornado()
-	task.wait(math.max(configuration.startDelay - configuration.cloudLeadTime, 0));
-	setPhase('Tornado Formation');
-	prepareClouds();
-	tweenClouds({
-		Cover = configuration.cloudStormCover,
-		Density = configuration.cloudStormDensity,
-		Color = configuration.cloudStormColor,
-	}, configuration.skyDarkenDuration);
+	if tropical then
+		task.wait(math.max(configuration.startDelay - configuration.cloudLeadTime, 0));
+		setPhase('Tornado Formation');
+		prepareDestructionTargets();
+		task.wait(configuration.skyDarkenDuration);
+	else
+		task.wait(math.max(configuration.startDelay - configuration.cloudLeadTime, 0));
+		setPhase('Tornado Formation');
+		prepareClouds();
+		tweenClouds({
+			Cover = configuration.cloudStormCover,
+			Density = configuration.cloudStormDensity,
+			Color = configuration.cloudStormColor,
+		}, configuration.skyDarkenDuration);
 
-	local darkenStartedAt = os.clock();
+		local darkenStartedAt = os.clock();
 
-	prepareDestructionTargets();
-	task.wait(math.max(configuration.skyDarkenDuration - (os.clock() - darkenStartedAt), 0));
+		prepareDestructionTargets();
+		task.wait(math.max(configuration.skyDarkenDuration - (os.clock() - darkenStartedAt), 0));
+	end;
 
-	if not createTornado() then return end;
+	if not createTornado() then return; end;
 
 	buildLifecycleSlopes();
-	DebrisService.SetWindProvider(getDebrisVelocity);
+
+	if not tropical then
+		DebrisService.SetWindProvider(getDebrisVelocity);
+	end;
 
 	local keys = configuration.lifecycle;
 	local duration = keys[#keys].time;
@@ -830,6 +860,7 @@ local function runTornado()
 	local forward = travelDirection;
 	local turnSide = math.random() < 0.5 and -1 or 1;
 	local elapsed = 0;
+	local lifeElapsed = 0;
 	local travelled = 0;
 	local nextDamageTime = 0;
 	local nextScanTime = 0;
@@ -837,12 +868,20 @@ local function runTornado()
 	local pathOrigin = selectedSpawnPoint;
 	local borderOverlapParams, borderCastParams, nonQueryableBorderParts = getBorderQueries();
 
-	while elapsed < duration do
+	while lifeElapsed < duration do
 		local deltaTime = math.min(runService.Heartbeat:Wait(), 0.1);
 
 		elapsed += deltaTime;
+		
+		local lifeRate = lifeElapsed < configuration.lifecycle[4].time and configuration.formationRate or 1;
 
-		local state = sampleLifecycle(elapsed);
+		lifeElapsed += deltaTime * (released and configuration.tropicalReleaseRate or lifeRate);
+
+		if tropical and not released then
+			lifeElapsed = math.min(lifeElapsed, configuration.tropicalHoldTime);
+		end;
+
+		local state = sampleLifecycle(lifeElapsed);
 		local speedNoise = math.clamp(math.noise(elapsed * configuration.movementNoiseScale, seed, 0.71) * 2, -1, 1);
 		local grounded = 1 - state.lift;
 		local speed = configuration.movementSpeed
@@ -854,7 +893,7 @@ local function runTornado()
 
 		local wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
 			* configuration.depthWander * 2;
-		local lateTurn = smoothStep((elapsed - configuration.lateTurnStart) / (duration - configuration.lateTurnStart))
+		local lateTurn = smoothStep((lifeElapsed - configuration.lateTurnStart) / (duration - configuration.lateTurnStart))
 			* configuration.lateTurnDepth * turnSide;
 		local wobbleAngle = elapsed * configuration.wobbleSpeed * math.pi * 2 * 0.35;
 		local wobbleSize = configuration.wobbleRadius * (1.2 - state.width * 0.8) * smoothStep(elapsed / 20);
@@ -928,8 +967,8 @@ local function runTornado()
 			+ (configuration.coreRadiusMax - configuration.coreRadiusMin) * state.width;
 		subVortexAngle += configuration.subVortexSpin * deltaTime;
 
-		setPhase(getPhaseAt(elapsed));
-		updateTornadoVisual(state, elapsed > duration / 2);
+		setPhase(getPhaseAt(lifeElapsed));
+		updateTornadoVisual(state, lifeElapsed > duration / 2);
 
 		if elapsed >= nextScanTime then
 			scanDebris();
@@ -949,7 +988,9 @@ local function cleanupTornado()
 	setPhase('Tornado Dissipation');
 	currentIntensity = 0;
 	translationFactor = 0;
-	DebrisService.SetWindProvider(nil);
+	if not tropical then
+		DebrisService.SetWindProvider(nil);
+	end;
 
 	for part in liftedParts do
 		releasePart(part);
@@ -1003,6 +1044,7 @@ local function setCategory(category)
 	local maxMph = configuration.categoryMaxMph[category] or configuration.categoryMaxMph[configuration.defaultCategory];
 
 	categoryScale = maxMph / (configuration.peakWindMph + configuration.translationWindMph);
+	thresholdScale = configuration.categoryThresholdScale[category] or 1;
 end;
 
 local function stopSpawnSelection()
@@ -1137,6 +1179,40 @@ function TornadoSimulation.Start(spawnPoint, category)
 	end);
 
 	return true;
+end;
+
+function TornadoSimulation.StartTropical(spawnPoint, category)
+	if running then return false; end;
+
+	tropical = true;
+	setCategory(category);
+	selectedSpawnPoint = spawnPoint;
+	tornadoCenter = spawnPoint;
+	running = true;
+	setPhase('Tornado Disturbance Developing');
+
+	task.spawn(function()
+		local success, message = pcall(runTornado);
+
+		if not success then
+			warn('TornadoSimulation: tropical tornado failed ' .. tostring(message));
+		end;
+
+		local cleanupSuccess, cleanupMessage = pcall(cleanupTornado);
+
+		if not cleanupSuccess then
+			warn('TornadoSimulation: cleanup failed ' .. tostring(cleanupMessage));
+		end;
+
+		running = false;
+		setPhase('Idle');
+	end);
+
+	return true;
+end;
+
+function TornadoSimulation.Release()
+	released = true;
 end;
 
 function TornadoSimulation.GetPhase()
