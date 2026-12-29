@@ -1105,6 +1105,8 @@ local function rebuildMap()
 
 	resetReport();
 
+	player:SetAttribute('MainMenuGradientFadeRequested', not player:GetAttribute('MainMenuGradientFadeRequested'));
+
 	sessionStart = os.clock();
 
 	restorePlayUi();
