@@ -5,6 +5,7 @@ local tweenService = game:GetService('TweenService');
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
 local TornadoSimulation = require(replicatedStorage:WaitForChild('TornadoSimulation'));
+local TropicalTornadoes = require(replicatedStorage:WaitForChild('TropicalTornadoes'));
 
 local player = players.LocalPlayer;
 
@@ -380,13 +381,20 @@ local function getTornadoCategory(mph)
 end;
 
 local function updateStormInfo()
-	local tornadoActive = TornadoSimulation.IsRunning();
+	local tornado = TornadoSimulation;
+
+	if not tornado.IsRunning() and TyphoonSimulation.GetPhase() == configuration.stormInfoIdlePhase
+		and TropicalTornadoes.IsRunning() then
+		tornado = TropicalTornadoes.GetActive();
+	end;
+
+	local tornadoActive = tornado.IsRunning();
 	local kph, mph;
 	local phase;
 
 	if tornadoActive then
-		kph, mph = TornadoSimulation.GetWindspeed();
-		phase = TornadoSimulation.GetPhase();
+		kph, mph = tornado.GetWindspeed();
+		phase = tornado.GetPhase();
 	else
 		kph, mph = TyphoonSimulation.GetWindspeed();
 		phase = TyphoonSimulation.GetPhase();
@@ -1028,6 +1036,8 @@ spawnButton.Activated:Connect(function()
 	end;
 
 	player:SetAttribute('TyphoonActive', true);
+	
+	TropicalTornadoes.Begin();
 
 	flashSpawned();
 	startCooldown(category);
@@ -1186,7 +1196,8 @@ local typhoonActive = nil;
 task.spawn(function()
 	while true do
 		local active = TyphoonSimulation.GetPhase() ~= configuration.stormInfoIdlePhase
-			or TornadoSimulation.IsRunning();
+			or TornadoSimulation.IsRunning()
+			or TropicalTornadoes.IsRunning();
 
 		if active ~= typhoonActive then
 			typhoonActive = active;
