@@ -248,6 +248,12 @@ local function update()
 	setColor(canPlace and configuration.validColor or configuration.invalidColor);
 end;
 
+local function getUntitledMap()
+	local currentMap = workspace:FindFirstChild('CurrentMap');
+
+	return currentMap and currentMap:FindFirstChild('Untitled map');
+end;
+
 function PlacementService.Cancel()
 	runService:UnbindFromRenderStep(configuration.bindName);
 
@@ -256,7 +262,7 @@ function PlacementService.Cancel()
 	end;
 
 	if movingModel then
-		movingModel.Parent = workspace;
+		movingModel.Parent = getUntitledMap();
 	end;
 
 	movingModel = nil;
@@ -336,7 +342,9 @@ function PlacementService.Place()
 
 	update();
 
-	if not canPlace then return false end;
+	local untitledMap = getUntitledMap();
+
+	if not canPlace or not untitledMap then return false end;
 
 	local pivot = placeholder:GetPivot();
 	local model = movingModel or template:Clone();
@@ -347,7 +355,7 @@ function PlacementService.Place()
 
 	model:PivotTo(pivot);
 	model:AddTag(configuration.placedTag);
-	model.Parent = workspace;
+	model.Parent = untitledMap;
 
 	return true;
 end;
