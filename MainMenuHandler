@@ -214,8 +214,9 @@ local mapData = GameData.Maps;
 local cameraConfiguration = {
 	menuPosition = Vector3.new(-41.832, 335.452, -2.883),
 	menuOrientation = Vector3.new(0, 180, 0),
-	playHeight = 45,
-	playOrientation = Vector3.new(-7.5, 180, 0),
+	playHeight = 48.5,
+	--playOrientation = Vector3.new(-7.5, 180, 0),
+	playOrientation = Vector3.new(0, 180, 0),
 	tweenDuration = 2,
 	returnDuration = 2,
 	easingStyle = Enum.EasingStyle.Quad,
@@ -951,6 +952,7 @@ end;
 
 local function onPlayPressed()
 	if playStarted or selectorOpen or settingsOpen or loading or shopOpen or newsOpen then return end;
+	if player:GetAttribute('DataLoaded') ~= true then return end;
 
 	if player:GetAttribute('ReportActive') == true then
 		startPlay();
@@ -963,7 +965,7 @@ local function onPlayPressed()
 	if #ownedMaps >= selectorConfiguration.minimumMapsForSelector then
 		openSelector(ownedMaps, false);
 	elseif #ownedMaps == 1 then
-		loadSilently(ownedMaps[1]);
+		openSelector(ownedMaps, true); -- was loadSilently
 	else
 		startPlay();
 	end;
