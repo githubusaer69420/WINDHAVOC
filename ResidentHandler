@@ -3893,6 +3893,7 @@ endTornadoLift = function(resident)
 	resident.bodyParts = nil;
 end;
 
+
 local function pushTornadoResident(resident, deltaTime)
 	local model = resident.model;
 	local humanoid = model and model:FindFirstChildOfClass('Humanoid');
@@ -3908,6 +3909,17 @@ local function pushTornadoResident(resident, deltaTime)
 
 	if wind.Y >= configuration.tornadoResidentLiftSpeed then
 		startTornadoLift(resident, humanoid);
+	end;
+
+	if resident.tornadoCaught then
+		resident.tornadoDamageAccumulator = (resident.tornadoDamageAccumulator or 0) + deltaTime;
+
+		while resident.tornadoDamageAccumulator >= 1 do
+			resident.tornadoDamageAccumulator -= 1;
+			damageBodyHealth(resident, 3, 'tornado exposure');
+		end;
+	else
+		resident.tornadoDamageAccumulator = 0;
 	end;
 
 	if wind.Magnitude < 1 then return end;
