@@ -1,0 +1,414 @@
+local PlacementService = {};
+
+local replicatedStorage = game:GetService('ReplicatedStorage');
+local runService = game:GetService('RunService');
+local userInputService = game:GetService('UserInputService');
+local collectionService = game:GetService('CollectionService');
+
+local configuration = {
+	templateFolderName = 'BuildingTypes';
+	placeKey = Enum.KeyCode.One;
+	backwardKey = Enum.KeyCode.Two;
+	forwardKey = Enum.KeyCode.Three;
+	nudgeDistance = 1;
+	placedTag = 'SandboxBuilding';
+	selectDistance = 2000;
+	tapMaxMove = 18;
+	forwardDistance = 100;
+	transparency = 0.5;
+	validColor = Color3.fromRGB(80, 230, 120);
+	invalidColor = Color3.fromRGB(255, 70, 70);
+	rayHeight = 500;
+	rayLength = 1500;
+	maxRayAttempts = 30;
+	heightTolerance = 1;
+	groundClearance = 0.5;
+	overlapShrink = 0.2;
+	bindName = 'WindhavocPlacement';
+	ignoredFolderNames = {'Residents', 'DangerZones', 'NPCSpawns'};
+	buildingCategories = {
+		Foundation = true;
+		Roof = true;
+		Walls = true;
+		Windows = true;
+		Doors = true;
+		Decorations = true;
+	};
+};
+
+local template = nil;
+local placeholder = nil;
+local placeholderParts = {};
+local pivotOffset = Vector3.zero;
+local boundsSize = Vector3.zero;
+local targetPosition = nil;
+local canPlace = false;
+local shownColor = nil;
+local depthOffset = 0;
+local movingModel = nil;
+local selectionEnabled = false;
+local pressInput = nil;
+local pressPosition = nil;
+
+local function findTemplate(modelName)
+	local folder = replicatedStorage:FindFirstChild(configuration.templateFolderName);
+	local found = folder and folder:FindFirstChild(modelName) or replicatedStorage:FindFirstChild(modelName);
+
+	if found and found:IsA('Model') then
+		return found;
+	end;
+
+	return nil;
+end;
+
+local function getBounds(model)
+	local minPoint = Vector3.one * math.huge;
+	local maxPoint = -Vector3.one * math.huge;
+
+	for _, part in model:GetDescendants() do
+		if part:IsA('BasePart') then
+			local cframe = part.CFrame;
+			local size = part.Size;
+			local right = cframe.RightVector:Abs() * size.X;
+			local up = cframe.UpVector:Abs() * size.Y;
+			local look = cframe.LookVector:Abs() * size.Z;
+			local half = (right + up + look) / 2;
+
+			minPoint = minPoint:Min(cframe.Position - half);
+			maxPoint = maxPoint:Max(cframe.Position + half);
+		end;
+	end;
+
+	return minPoint, maxPoint;
+end;
+
+local function buildPlaceholder(source)
+	local model = source:Clone();
+
+	model.Name = 'Placeholder';
+	placeholderParts = {};
+
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA('BasePart') then
+			descendant.Anchored = true;
+			descendant.CanCollide = false;
+			descendant.CanTouch = false;
+			descendant.CanQuery = false;
+			descendant.CastShadow = false;
+			descendant.Material = Enum.Material.SmoothPlastic;
+
+			if descendant.Transparency < 1 then
+				descendant.Transparency = configuration.transparency;
+			end;
+
+			if descendant:IsA('UnionOperation') then
+				descendant.UsePartColor = true;
+			elseif descendant:IsA('MeshPart') then
+				descendant.TextureID = '';
+			end;
+
+			table.insert(placeholderParts, descendant);
+		elseif descendant:IsA('SpecialMesh') then
+			descendant.TextureId = '';
+		elseif descendant:IsA('LuaSourceContainer') or descendant:IsA('Decal') or descendant:IsA('SurfaceAppearance') then
+			descendant:Destroy();
+		elseif descendant:IsA('Constraint') or descendant:IsA('ParticleEmitter') or descendant:IsA('Light') or descendant:IsA('Sound') then
+			descendant:Destroy();
+		end;
+	end;
+
+	return model;
+end;
+
+local function getIgnoreList()
+	local ignoreList = {placeholder};
+
+	for _, folderName in configuration.ignoredFolderNames do
+		local folder = workspace:FindFirstChild(folderName);
+
+		if folder then
+			table.insert(ignoreList, folder);
+		end;
+	end;
+
+	return ignoreList;
+end;
+
+local function getBuilding(part)
+	local current = part.Parent;
+
+	while current and current ~= workspace do
+		if configuration.buildingCategories[current.Name] and current.Parent:IsA('Model') then
+			return current.Parent;
+		end;
+
+		current = current.Parent;
+	end;
+
+	return nil;
+end;
+
+local function findGround(x, z, height)
+	local params = RaycastParams.new();
+
+	params.FilterType = Enum.RaycastFilterType.Exclude;
+	params.FilterDescendantsInstances = getIgnoreList();
+
+	local origin = Vector3.new(x, height + configuration.rayHeight, z);
+	local direction = Vector3.new(0, -configuration.rayLength, 0);
+
+	for _ = 1, configuration.maxRayAttempts do
+		local result = workspace:Raycast(origin, direction, params);
+
+		if not result then return nil end;
+
+		local building = getBuilding(result.Instance);
+
+		if building then
+			params:AddToFilter(building);
+		elseif result.Instance:IsA('BasePart') and result.Instance.Transparency >= 1 then
+			params:AddToFilter(result.Instance);
+		else
+			return result.Position.Y;
+		end;
+	end;
+
+	return nil;
+end;
+
+local function isSupported(position, height)
+	local halfX = boundsSize.X / 2;
+	local halfZ = boundsSize.Z / 2;
+	local corners = {
+		Vector3.new(-halfX, 0, -halfZ);
+		Vector3.new(halfX, 0, -halfZ);
+		Vector3.new(-halfX, 0, halfZ);
+		Vector3.new(halfX, 0, halfZ);
+	};
+
+	for _, corner in corners do
+		local groundY = findGround(position.X + corner.X, position.Z + corner.Z, height);
+
+		if not groundY or math.abs(groundY - position.Y) > configuration.heightTolerance then
+			return false;
+		end;
+	end;
+
+	return true;
+end;
+
+local function isClear(position)
+	local params = OverlapParams.new();
+
+	params.FilterType = Enum.RaycastFilterType.Exclude;
+	params.FilterDescendantsInstances = getIgnoreList();
+
+	local shrink = configuration.overlapShrink;
+	local clearance = configuration.groundClearance;
+	local size = Vector3.new(boundsSize.X - shrink, math.max(boundsSize.Y - clearance, 0.1), boundsSize.Z - shrink);
+	local center = position + Vector3.new(0, clearance + size.Y / 2, 0);
+
+	for _, part in workspace:GetPartBoundsInBox(CFrame.new(center), size, params) do
+		if part.Transparency < 1 then
+			return false;
+		end;
+	end;
+
+	return true;
+end;
+
+local function setColor(color)
+	if shownColor == color then return end;
+
+	shownColor = color;
+
+	for _, part in placeholderParts do
+		part.Color = color;
+	end;
+end;
+
+local function update()
+	if not placeholder then return end;
+
+	local cameraPart = workspace:FindFirstChild('CameraPart');
+
+	if not cameraPart then return end;
+
+	local look = cameraPart.CFrame.LookVector;
+	local forward = Vector3.new(look.X, 0, look.Z).Unit;
+	local point = cameraPart.Position + forward * (configuration.forwardDistance + depthOffset);
+	local groundY = findGround(point.X, point.Z, cameraPart.Position.Y);
+
+	targetPosition = Vector3.new(point.X, groundY or 0, point.Z);
+
+	placeholder:PivotTo(CFrame.new(targetPosition + pivotOffset) * template:GetPivot().Rotation);
+
+	canPlace = groundY ~= nil and isSupported(targetPosition, cameraPart.Position.Y) and isClear(targetPosition);
+
+	setColor(canPlace and configuration.validColor or configuration.invalidColor);
+end;
+
+function PlacementService.Cancel()
+	runService:UnbindFromRenderStep(configuration.bindName);
+
+	if placeholder then
+		placeholder:Destroy();
+	end;
+
+	if movingModel then
+		movingModel.Parent = workspace;
+	end;
+
+	movingModel = nil;
+	placeholder = nil;
+	template = nil;
+	placeholderParts = {};
+	targetPosition = nil;
+	canPlace = false;
+	shownColor = nil;
+	depthOffset = 0;
+end;
+
+function PlacementService.Move(distance)
+	if not placeholder then return end;
+
+	depthOffset += distance;
+
+	update();
+end;
+
+local function hold(source)
+	template = source;
+
+	local minPoint, maxPoint = getBounds(source);
+	local bottomCenter = Vector3.new((minPoint.X + maxPoint.X) / 2, minPoint.Y, (minPoint.Z + maxPoint.Z) / 2);
+
+	boundsSize = maxPoint - minPoint;
+	pivotOffset = source:GetPivot().Position - bottomCenter;
+
+	placeholder = buildPlaceholder(source);
+	placeholder:RemoveTag(configuration.placedTag);
+	placeholder.Parent = workspace;
+
+	update();
+
+	runService:BindToRenderStep(configuration.bindName, Enum.RenderPriority.Camera.Value + 2, update);
+end;
+
+function PlacementService.Start(modelName)
+	PlacementService.Cancel();
+
+	local source = findTemplate(modelName);
+
+	if not source then
+		warn('PlacementService: no model named ' .. modelName .. ' in ReplicatedStorage');
+
+		return false;
+	end;
+
+	hold(source);
+
+	return true;
+end;
+
+function PlacementService.Select(model)
+	PlacementService.Cancel();
+
+	movingModel = model;
+	model.Parent = nil;
+
+	hold(model);
+
+	return true;
+end;
+
+function PlacementService.SetEnabled(enabled)
+	selectionEnabled = enabled;
+	pressInput = nil;
+
+	if not enabled then
+		PlacementService.Cancel();
+	end;
+end;
+
+function PlacementService.Place()
+	if not placeholder then return false end;
+
+	update();
+
+	if not canPlace then return false end;
+
+	local pivot = placeholder:GetPivot();
+	local model = movingModel or template:Clone();
+
+	movingModel = nil;
+
+	PlacementService.Cancel();
+
+	model:PivotTo(pivot);
+	model:AddTag(configuration.placedTag);
+	model.Parent = workspace;
+
+	return true;
+end;
+
+local function getPlacedModel(position, isTouch)
+	local camera = workspace.CurrentCamera;
+	local ray = isTouch and camera:ScreenPointToRay(position.X, position.Y) or camera:ViewportPointToRay(position.X, position.Y);
+	local params = RaycastParams.new();
+
+	params.FilterType = Enum.RaycastFilterType.Include;
+	params.FilterDescendantsInstances = collectionService:GetTagged(configuration.placedTag);
+
+	local result = workspace:Raycast(ray.Origin, ray.Direction * configuration.selectDistance, params);
+	local current = result and result.Instance;
+
+	while current and not current:HasTag(configuration.placedTag) do
+		current = current.Parent;
+	end;
+
+	return current;
+end;
+
+local function getPressPosition(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		return Vector2.new(input.Position.X, input.Position.Y);
+	end;
+
+	return userInputService:GetMouseLocation();
+end;
+
+userInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end;
+
+	if input.KeyCode == configuration.placeKey then
+		PlacementService.Place();
+	elseif input.KeyCode == configuration.backwardKey then
+		PlacementService.Move(-configuration.nudgeDistance);
+	elseif input.KeyCode == configuration.forwardKey then
+		PlacementService.Move(configuration.nudgeDistance);
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		pressInput = input;
+		pressPosition = getPressPosition(input);
+	end;
+end);
+
+userInputService.InputEnded:Connect(function(input)
+	if input ~= pressInput and not (pressInput and input.UserInputType == Enum.UserInputType.MouseButton1) then return end;
+
+	pressInput = nil;
+
+	if not selectionEnabled then return end;
+
+	local position = getPressPosition(input);
+
+	if (position - pressPosition).Magnitude > configuration.tapMaxMove then return end;
+
+	local model = getPlacedModel(position, input.UserInputType == Enum.UserInputType.Touch);
+
+	if model then
+		PlacementService.Select(model);
+	end;
+end);
+
+return PlacementService;
