@@ -4,6 +4,7 @@ local replicatedStorage = game:GetService('ReplicatedStorage');
 local players = game:GetService('Players');
 local runService = game:GetService('RunService');
 local tweenService = game:GetService('TweenService');
+local userInputService = game:GetService('UserInputService');
 
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local DebrisService = require(replicatedStorage:WaitForChild('DebrisService'));
@@ -104,7 +105,6 @@ local configuration = {
 	throwHeight = 75,
 	debrisResponse = 2.8,
 	captureCooldown = 3,
-	spawnMarkerDiameter = 16,
 	defaultCategory = 'EF5',
 	categoryMaxMph = {
 		EF0 = 80,
@@ -128,6 +128,20 @@ local configuration = {
 		EF4 = 1,
 		EF5 = 1,
 	},
+	pointMarkerDiameter = 4,
+	pointMarkerThickness = 0.5,
+	pointMarkerLift = 0.3,
+	pointMarkerColor = Color3.fromRGB(60, 150, 255),
+	pointGhostTransparency = 0.45,
+	pointPlacedTransparency = 0.1,
+	pointDepthStep = 2,
+	maxWaypoints = 20,
+	pointPlaceKey = Enum.KeyCode.One,
+	pointRemoveKey = Enum.KeyCode.Two,
+	pointForwardKey = Enum.KeyCode.Three,
+	pointBackwardKey = Enum.KeyCode.Four,
+	targetHoldTime = 105,
+	targetStallTimeout = 0,
 };
 
 local running = false;
@@ -141,7 +155,6 @@ local activeCloudTween = nil;
 local tornadoPart = nil;
 local tornadoBaseSize = nil;
 local tornadoBaseRotation = CFrame.identity;
-local spawnMarker = nil;
 local spawnFollowConnection = nil;
 local selectingSpawn = false;
 local selectedSpawnPoint = configuration.spawnPoint;
@@ -160,6 +173,16 @@ local subVortexAngle = 0;
 local lifecycleSlopes = {};
 local categoryScale = 1;
 local thresholdScale = 1;
+local managed = false;
+local spawned = {};
+local cloudRun = 0;
+
+local waypointPositions = {};
+local waypointMarkers = {};
+local ghostMarker = nil;
+local placementInputConnection = nil;
+local pointDepthOffset = 0;
+local activeWaypoints = nil;
 
 local function setPhase(phase)
 	currentPhase = phase;
@@ -491,6 +514,12 @@ local function findSafeTornadoDirection(position, preferredDirection, size, rota
 end;
 
 local function prepareClouds()
+	if restCloudState and clouds and clouds.Parent then
+		clouds.Enabled = true;
+
+		return;
+	end;
+	
 	clouds = terrain:FindFirstChildOfClass('Clouds');
 
 	if clouds then
@@ -518,6 +547,38 @@ local function prepareClouds()
 	clouds.Enabled = true;
 end;
 
+local function pruneSpawned()
+	for index = #spawned, 1, -1 do
+		if not spawned[index].IsRunning() then
+			table.remove(spawned, index);
+		end;
+	end;
+end;
+
+local function getPrimary()
+	local best = nil;
+	local bestMph = -1;
+
+	for _, simulation in spawned do
+		if simulation.IsRunning() then
+			local _, mph = simulation.GetWindspeed();
+
+			if mph > bestMph then
+				best = simulation;
+				bestMph = mph;
+			end;
+		end;
+	end;
+
+	return best;
+end;
+
+local function isTyphoonBlocking()
+	return player ~= nil
+		and player:GetAttribute('TyphoonActive') == true
+		and player:GetAttribute('TornadoActive') ~= true;
+end;
+
 local function tweenClouds(state, duration)
 	if activeCloudTween then
 		activeCloudTween:Cancel();
@@ -533,6 +594,38 @@ local function tweenClouds(state, duration)
 		}
 	);
 	activeCloudTween:Play();
+end;
+
+local function darkenSkies()
+	cloudRun += 1;
+
+	prepareClouds();
+
+	tweenClouds({
+		Cover = configuration.cloudStormCover,
+		Density = configuration.cloudStormDensity,
+		Color = configuration.cloudStormColor,
+	}, configuration.skyDarkenDuration);
+end;
+
+local function restoreSkies()
+	if not clouds or not clouds.Parent or not restCloudState then return end;
+
+	cloudRun += 1;
+
+	local run = cloudRun;
+
+	tweenClouds(restCloudState, configuration.skyRestoreDuration);
+
+	task.delay(configuration.skyRestoreDuration, function()
+		if run ~= cloudRun then return end;
+
+		if clouds and clouds.Parent and restCloudState then
+			clouds.Enabled = restCloudState.Enabled;
+		end;
+
+		restCloudState = nil;
+	end);
 end;
 
 local function createTornado()
@@ -822,8 +915,25 @@ local function updateLiftedParts(deltaTime)
 	end;
 end;
 
+local function sampleRoute(route, lengths, distance)
+	local count = #route;
+
+	if count == 1 then return route[1] end;
+	if distance >= lengths[count] then return route[count] end;
+
+	for index = 2, count do
+		if distance <= lengths[index] then
+			local span = lengths[index] - lengths[index - 1];
+
+			return route[index - 1]:Lerp(route[index], (distance - lengths[index - 1]) / span);
+		end;
+	end;
+
+	return route[count];
+end;
+
 local function runTornado()
-	if tropical then
+	if tropical or managed then
 		task.wait(math.max(configuration.startDelay - configuration.cloudLeadTime, 0));
 		setPhase('Tornado Formation');
 		prepareDestructionTargets();
@@ -848,10 +958,10 @@ local function runTornado()
 
 	buildLifecycleSlopes();
 
-	if not tropical then
+	if not tropical and not managed then
 		DebrisService.SetWindProvider(getDebrisVelocity);
 	end;
-
+	
 	local keys = configuration.lifecycle;
 	local duration = keys[#keys].time;
 	local seed = math.random(1, 10000) + 0.5;
@@ -867,18 +977,49 @@ local function runTornado()
 	local lastCenter = selectedSpawnPoint;
 	local pathOrigin = selectedSpawnPoint;
 	local borderOverlapParams, borderCastParams, nonQueryableBorderParts = getBorderQueries();
+	
+	local pointMode = activeWaypoints ~= nil and #activeWaypoints > 0;
+	local route = {selectedSpawnPoint};
+	local routeLengths = {0};
+	local routeTotal = 0;
+	local stallTime = 0;
+	local progressMark = 0;
+	local gaveUp = false;
+
+	if pointMode then
+		for _, point in activeWaypoints do
+			local flatPoint = Vector3.new(point.X, selectedSpawnPoint.Y, point.Z);
+			local length = flatten(flatPoint - route[#route]).Magnitude;
+
+			if length > 0.01 then
+				table.insert(route, flatPoint);
+				routeTotal += length;
+				table.insert(routeLengths, routeTotal);
+			end;
+		end;
+
+		if #route >= 2 then
+			travelDirection = flatten(route[2] - route[1]).Unit;
+		end;
+	end;
 
 	while lifeElapsed < duration do
 		local deltaTime = math.min(runService.Heartbeat:Wait(), 0.1);
 
 		elapsed += deltaTime;
-		
+
+		local awaitingTargets = pointMode and not gaveUp and travelled < routeTotal;
+
 		local lifeRate = lifeElapsed < configuration.lifecycle[4].time and configuration.formationRate or 1;
 
 		lifeElapsed += deltaTime * (released and configuration.tropicalReleaseRate or lifeRate);
 
 		if tropical and not released then
 			lifeElapsed = math.min(lifeElapsed, configuration.tropicalHoldTime);
+		end;
+
+		if awaitingTargets then
+			lifeElapsed = math.min(lifeElapsed, configuration.targetHoldTime);
 		end;
 
 		local state = sampleLifecycle(lifeElapsed);
@@ -889,20 +1030,14 @@ local function runTornado()
 			* (0.35 + 0.65 * smoothStep(elapsed / 30))
 			* (0.4 + 0.6 * smoothStep(state.intensity * 1.6));
 
+		local previousTravelled = travelled;
+
 		travelled += speed * deltaTime;
 
-		local wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
-			* configuration.depthWander * 2;
-		local lateTurn = smoothStep((lifeElapsed - configuration.lateTurnStart) / (duration - configuration.lateTurnStart))
-			* configuration.lateTurnDepth * turnSide;
 		local wobbleAngle = elapsed * configuration.wobbleSpeed * math.pi * 2 * 0.35;
 		local wobbleSize = configuration.wobbleRadius * (1.2 - state.width * 0.8) * smoothStep(elapsed / 20);
 		local wobble = Vector3.new(math.cos(wobbleAngle), 0, math.sin(wobbleAngle)) * wobbleSize;
 
-		local proposedCenter = pathOrigin
-			+ forward * travelled
-			+ sideDirection * (wander + lateTurn)
-			+ wobble;
 		local predictedSizeScale = 1 + state.width * (math.max(configuration.maximumSizeScale, 1) - 1);
 		local predictedSize = Vector3.new(
 			tornadoBaseSize.X * predictedSizeScale,
@@ -910,48 +1045,89 @@ local function runTornado()
 			tornadoBaseSize.Z * predictedSizeScale
 		);
 		local predictedRotation = tornadoPart.CFrame.Rotation;
+		local proposedCenter;
 
-		if tornadoIntersectsBorder(
-			tornadoCenter,
-			predictedSize,
-			predictedRotation,
-			borderOverlapParams,
-			nonQueryableBorderParts
-			) or tornadoIntersectsBorder(
+		if pointMode then
+			travelled = math.min(travelled, routeTotal);
+			proposedCenter = sampleRoute(route, routeLengths, travelled) + wobble;
+
+			if tornadoIntersectsBorder(
 				proposedCenter,
 				predictedSize,
 				predictedRotation,
 				borderOverlapParams,
 				nonQueryableBorderParts
-			) or tornadoPathHitsBorder(
-				tornadoCenter,
-				proposedCenter,
-				predictedSize,
-				predictedRotation,
-				borderCastParams,
-				nonQueryableBorderParts
-			) then
-			forward = findSafeTornadoDirection(
-				tornadoCenter,
-				forward,
-				predictedSize,
-				predictedRotation,
-				borderOverlapParams,
-				borderCastParams,
-				nonQueryableBorderParts
-			);
-			sideDirection = Vector3.new(-forward.Z, 0, forward.X);
-			travelled = speed * deltaTime;
-			wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
+				) then
+				proposedCenter = tornadoCenter;
+				travelled = previousTravelled;
+			end;
+		else
+			local wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
 				* configuration.depthWander * 2;
-			pathOrigin = tornadoCenter - sideDirection * (wander + lateTurn)
-			- wobble;
+			local lateTurn = smoothStep((lifeElapsed - configuration.lateTurnStart) / (duration - configuration.lateTurnStart))
+				* configuration.lateTurnDepth * turnSide;
+
 			proposedCenter = pathOrigin
 				+ forward * travelled
 				+ sideDirection * (wander + lateTurn)
 				+ wobble;
-		end;
 
+			if tornadoIntersectsBorder(
+				tornadoCenter,
+				predictedSize,
+				predictedRotation,
+				borderOverlapParams,
+				nonQueryableBorderParts
+				) or tornadoIntersectsBorder(
+					proposedCenter,
+					predictedSize,
+					predictedRotation,
+					borderOverlapParams,
+					nonQueryableBorderParts
+				) or tornadoPathHitsBorder(
+					tornadoCenter,
+					proposedCenter,
+					predictedSize,
+					predictedRotation,
+					borderCastParams,
+					nonQueryableBorderParts
+				) then
+				forward = findSafeTornadoDirection(
+					tornadoCenter,
+					forward,
+					predictedSize,
+					predictedRotation,
+					borderOverlapParams,
+					borderCastParams,
+					nonQueryableBorderParts
+				);
+				sideDirection = Vector3.new(-forward.Z, 0, forward.X);
+				travelled = speed * deltaTime;
+				wander = (math.noise(travelled / configuration.depthWanderWavelength, seed, 0.37) - initialWander)
+					* configuration.depthWander * 2;
+				pathOrigin = tornadoCenter - sideDirection * (wander + lateTurn) - wobble;
+				proposedCenter = pathOrigin
+					+ forward * travelled
+					+ sideDirection * (wander + lateTurn)
+					+ wobble;
+			end;
+		end;
+		
+		if pointMode and not gaveUp then
+			if travelled - progressMark >= 1 then
+				progressMark = travelled;
+				stallTime = 0;
+			else
+				stallTime += deltaTime;
+
+				if stallTime >= configuration.targetStallTimeout then
+					gaveUp = true;
+
+					warn('TornadoSimulation: tornado stalled before reaching all targets; allowing it to dissipate');
+				end;
+			end;
+		end;
+		
 		tornadoCenter = proposedCenter;
 
 		local movement = tornadoCenter - lastCenter;
@@ -961,7 +1137,7 @@ local function runTornado()
 		end;
 
 		lastCenter = tornadoCenter;
-		translationFactor = math.clamp(speed / configuration.movementSpeed, 0, 1);
+		translationFactor = ((not pointMode or travelled < routeTotal) and math.clamp(speed / configuration.movementSpeed, 0, 1)) or 0;
 		currentIntensity = state.intensity * math.clamp(grounded, 0, 1);
 		currentCoreRadius = configuration.coreRadiusMin
 			+ (configuration.coreRadiusMax - configuration.coreRadiusMin) * state.width;
@@ -988,7 +1164,8 @@ local function cleanupTornado()
 	setPhase('Tornado Dissipation');
 	currentIntensity = 0;
 	translationFactor = 0;
-	if not tropical then
+	activeWaypoints = nil;
+	if not tropical and not managed then
 		DebrisService.SetWindProvider(nil);
 	end;
 
@@ -1047,6 +1224,22 @@ local function setCategory(category)
 	thresholdScale = configuration.categoryThresholdScale[category] or 1;
 end;
 
+local function clearWaypointMarkers()
+	for _, marker in waypointMarkers do
+		marker:Destroy();
+	end;
+
+	table.clear(waypointMarkers);
+	table.clear(waypointPositions);
+
+	if ghostMarker then
+		ghostMarker:Destroy();
+		ghostMarker = nil;
+	end;
+
+	pointDepthOffset = 0;
+end;
+
 local function stopSpawnSelection()
 	selectingSpawn = false;
 
@@ -1055,69 +1248,81 @@ local function stopSpawnSelection()
 		spawnFollowConnection = nil;
 	end;
 
-	if spawnMarker then
-		spawnMarker:Destroy();
-		spawnMarker = nil;
+	if placementInputConnection then
+		placementInputConnection:Disconnect();
+		placementInputConnection = nil;
 	end;
+
+	clearWaypointMarkers();
 end;
 
-function TornadoSimulation.BeginPlacement()
-	if running or selectingSpawn or (player and player:GetAttribute('TyphoonActive') == true) then
-		return false;
-	end;
+local function createPointMarker(position, transparency)
+	local marker = Instance.new('Part');
 
+	marker.Name = 'TornadoPointMarker';
+	marker.Shape = Enum.PartType.Cylinder;
+	marker.Size = Vector3.new(
+		configuration.pointMarkerThickness,
+		configuration.pointMarkerDiameter,
+		configuration.pointMarkerDiameter
+	);
+	marker.Material = Enum.Material.Neon;
+	marker.Color = configuration.pointMarkerColor;
+	marker.Transparency = transparency;
+	marker.Anchored = true;
+	marker.CanCollide = false;
+	marker.CanTouch = false;
+	marker.CanQuery = false;
+	marker.CastShadow = false;
+	marker.CFrame = CFrame.new(position + Vector3.new(0, configuration.pointMarkerLift, 0)) * CFrame.Angles(0, 0, math.pi / 2);
+	marker.Parent = workspace;
+
+	return marker;
+end;
+
+local function getPointPosition()
 	local cameraPart = workspace:FindFirstChild('CameraPart');
+	local direction = 1;
 
-	spawnMarker = Instance.new('Part');
-	spawnMarker.Name = 'TornadoSpawnMarker';
-	spawnMarker.Shape = Enum.PartType.Cylinder;
-	spawnMarker.Size = Vector3.new(0.25, configuration.spawnMarkerDiameter, configuration.spawnMarkerDiameter);
-	spawnMarker.Material = Enum.Material.Neon;
-	spawnMarker.Color = Color3.fromRGB(255, 0, 0);
-	spawnMarker.Transparency = 0.15;
-	spawnMarker.Anchored = true;
-	spawnMarker.CanCollide = false;
-	spawnMarker.CanTouch = false;
-	spawnMarker.CanQuery = false;
-	spawnMarker.CFrame = CFrame.new(configuration.spawnPoint) * CFrame.Angles(0, 0, math.pi / 2);
-	spawnMarker.Parent = workspace;
-	selectedSpawnPoint = configuration.spawnPoint;
-	selectingSpawn = true;
-
-	local startCameraZ = cameraPart and cameraPart.Position.Z;
-
-	spawnFollowConnection = runService.Heartbeat:Connect(function()
-		if not selectingSpawn or not spawnMarker or not spawnMarker.Parent then return end;
-
-		if not cameraPart or not cameraPart.Parent then
-			cameraPart = workspace:FindFirstChild('CameraPart');
-		end;
-
-		if not cameraPart then return end;
-
-		startCameraZ = startCameraZ or cameraPart.Position.Z;
-
-		selectedSpawnPoint = Vector3.new(
-			cameraPart.Position.X,
-			configuration.spawnPoint.Y,
-			configuration.spawnPoint.Z + (cameraPart.Position.Z - startCameraZ)
-		);
-		spawnMarker.Position = selectedSpawnPoint;
-	end);
-
-	return true;
-end;
-
-function TornadoSimulation.Spawn(category)
-	if not selectingSpawn or running or (player and player:GetAttribute('TyphoonActive') == true) then
-		return false;
+	if cameraPart and cameraPart.CFrame.LookVector.Z < 0 then
+		direction = -1;
 	end;
 
-	local spawnPoint = selectedSpawnPoint;
+	return selectedSpawnPoint + Vector3.new(0, 0, direction * pointDepthOffset);
+end;
 
-	stopSpawnSelection();
+local function updateGhostMarker()
+	if not ghostMarker then return end;
 
-	return TornadoSimulation.Start(spawnPoint, category);
+	ghostMarker.CFrame = CFrame.new(getPointPosition() + Vector3.new(0, configuration.pointMarkerLift, 0)) * CFrame.Angles(0, 0, math.pi / 2);
+end;
+
+local function onPlacementInput(input, processed)
+	if processed or not selectingSpawn then return end;
+
+	local key = input.KeyCode;
+
+	if key == configuration.pointPlaceKey then
+		if #waypointPositions >= configuration.maxWaypoints then return end;
+
+		local position = getPointPosition();
+
+		table.insert(waypointPositions, position);
+		table.insert(waypointMarkers, createPointMarker(position, configuration.pointPlacedTransparency));
+	elseif key == configuration.pointRemoveKey then
+		local marker = table.remove(waypointMarkers);
+
+		if marker then
+			marker:Destroy();
+			table.remove(waypointPositions);
+		end;
+	elseif key == configuration.pointForwardKey then
+		pointDepthOffset += configuration.pointDepthStep;
+		updateGhostMarker();
+	elseif key == configuration.pointBackwardKey then
+		pointDepthOffset -= configuration.pointDepthStep;
+		updateGhostMarker();
+	end;
 end;
 
 function TornadoSimulation.CancelPlacement()
@@ -1129,8 +1334,116 @@ function TornadoSimulation.CancelPlacement()
 	return true;
 end;
 
-function TornadoSimulation.Start(spawnPoint, category)
-	if running or (player and player:GetAttribute('TyphoonActive') == true) then return false end;
+function TornadoSimulation.BeginPlacement()
+	if selectingSpawn or isTyphoonBlocking() then
+		return false;
+	end;
+
+	local cameraPart = workspace:FindFirstChild('CameraPart');
+
+	selectedSpawnPoint = configuration.spawnPoint;
+	selectingSpawn = true;
+
+	pointDepthOffset = 0;
+	ghostMarker = createPointMarker(selectedSpawnPoint, configuration.pointGhostTransparency);
+	placementInputConnection = userInputService.InputBegan:Connect(onPlacementInput);
+
+	local startCameraZ = cameraPart and cameraPart.Position.Z;
+
+	spawnFollowConnection = runService.Heartbeat:Connect(function()
+		if not selectingSpawn then return end;
+
+		if not cameraPart or not cameraPart.Parent then
+			cameraPart = workspace:FindFirstChild('CameraPart');
+		end;
+
+		if not cameraPart then return end;
+
+		startCameraZ = startCameraZ or cameraPart.Position.Z;
+
+		-- this is now just the cursor the ghost marker follows, not a spawn point
+		selectedSpawnPoint = Vector3.new(
+			cameraPart.Position.X,
+			configuration.spawnPoint.Y,
+			configuration.spawnPoint.Z + (cameraPart.Position.Z - startCameraZ)
+		);
+		updateGhostMarker();
+	end);
+
+	return true;
+end;
+
+function TornadoSimulation.Spawn(category)
+	if not selectingSpawn or isTyphoonBlocking() then
+		return false;
+	end;
+
+	local template = replicatedStorage:FindFirstChild('TornadoSimulation');
+
+	if not template then
+		return false;
+	end;
+
+	local points = table.clone(waypointPositions);
+
+	if #points == 0 then return false end; -- need at least one point to spawn
+
+	local spawnPoint = table.remove(points, 1); -- first point = spawn, the rest = route
+
+	stopSpawnSelection();
+	pruneSpawned();
+
+	local firstOfBatch = #spawned == 0;
+	local simulation = require(template:Clone());
+
+	simulation.SetManaged(true);
+
+	if not simulation.Start(spawnPoint, category, points) then
+		return false;
+	end;
+
+	table.insert(spawned, simulation);
+
+	if player then
+		player:SetAttribute('TornadoActive', true);
+	end;
+
+	DebrisService.SetWindProvider(TornadoSimulation.GetWindVelocity);
+
+	if firstOfBatch then
+		task.delay(math.max(configuration.startDelay - configuration.cloudLeadTime, 0), function()
+			if #spawned > 0 then
+				darkenSkies();
+			end;
+		end);
+	end;
+
+	task.spawn(function()
+		while simulation.IsRunning() do
+			task.wait(0.25);
+		end;
+
+		pruneSpawned();
+
+		if #spawned == 0 then
+			if player then
+				player:SetAttribute('TornadoActive', false);
+			end;
+
+			DebrisService.SetWindProvider(nil);
+			restoreSkies();
+		end;
+	end);
+
+	return true;
+end;
+
+function TornadoSimulation.SetManaged(value)
+	managed = value == true;
+end;
+
+function TornadoSimulation.Start(spawnPoint, category, waypoints)
+	if running or isTyphoonBlocking() then return false end;
 
 	if player then
 		player:SetAttribute('SessionTornadoes', (player:GetAttribute('SessionTornadoes') or 0) + 1);
@@ -1146,13 +1459,17 @@ function TornadoSimulation.Start(spawnPoint, category)
 		selectedSpawnPoint = configuration.spawnPoint;
 	end;
 
+	activeWaypoints = waypoints or {};
+	tropical = false;
+	released = false;
+
 	setCategory(category or configuration.defaultCategory);
 
 	tornadoCenter = selectedSpawnPoint;
 	running = true;
 	setPhase('Tornado Disturbance Developing');
 
-	if player then
+	if player and not managed then
 		player:SetAttribute('TornadoActive', true);
 	end;
 
@@ -1171,7 +1488,7 @@ function TornadoSimulation.Start(spawnPoint, category)
 
 		running = false;
 
-		if player then
+		if player and not managed then
 			player:SetAttribute('TornadoActive', false);
 		end;
 
@@ -1185,6 +1502,8 @@ function TornadoSimulation.StartTropical(spawnPoint, category)
 	if running then return false; end;
 
 	tropical = true;
+	released = false;
+	activeWaypoints = nil;
 	setCategory(category);
 	selectedSpawnPoint = spawnPoint;
 	tornadoCenter = spawnPoint;
@@ -1216,26 +1535,44 @@ function TornadoSimulation.Release()
 end;
 
 function TornadoSimulation.GetPhase()
+	local primary = getPrimary();
+
+	if primary then
+		return primary.GetPhase();
+	end;
+
 	return currentPhase;
 end;
 
-function TornadoSimulation.GetFormationDuration()
-	return configuration.skyDarkenDuration + configuration.phaseSchedule[1].endsAt;
-end;
-
 function TornadoSimulation.IsRunning()
-	return running;
-end;
+	if running then return true end;
 
-function TornadoSimulation.IsSelectingSpawn()
-	return selectingSpawn;
+	for _, simulation in spawned do
+		if simulation.IsRunning() then
+			return true;
+		end;
+	end;
+
+	return false;
 end;
 
 function TornadoSimulation.GetWindVelocity(position)
-	return getDebrisVelocity(position);
+	local total = getDebrisVelocity(position);
+
+	for _, simulation in spawned do
+		total += simulation.GetWindVelocity(position);
+	end;
+
+	return total;
 end;
 
 function TornadoSimulation.GetWindspeed()
+	local primary = getPrimary();
+
+	if primary then
+		return primary.GetWindspeed();
+	end;
+
 	if not tornadoPart or not tornadoPart.Parent then
 		return 0, 0;
 	end;
@@ -1248,9 +1585,31 @@ function TornadoSimulation.GetWindspeed()
 end;
 
 function TornadoSimulation.GetHeight()
+	local lowest = nil;
+
+	for _, simulation in spawned do
+		local height = simulation.GetHeight();
+
+		if height and (not lowest or height < lowest) then
+			lowest = height;
+		end;
+	end;
+
+	if lowest then
+		return lowest;
+	end;
+
 	if not tornadoPart or not tornadoPart.Parent then return nil; end;
 
 	return tornadoPart.Position.Y - tornadoCenter.Y;
+end;
+
+function TornadoSimulation.GetFormationDuration()
+	return configuration.skyDarkenDuration + configuration.phaseSchedule[1].endsAt;
+end;
+
+function TornadoSimulation.IsSelectingSpawn()
+	return selectingSpawn;
 end;
 
 TornadoSimulation.configuration = configuration;
