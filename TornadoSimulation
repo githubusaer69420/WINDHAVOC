@@ -95,7 +95,20 @@ local configuration = {
 		Doors = 95,
 		Decorations = 65,
 		Glass = 70,
+		Wires = 60,
 	},
+	categoryThresholdScale = {
+		EF0 = 0.5,
+		EF1 = 0.6,
+		EF2 = 0.8,
+		EF3 = 0.9,
+		EF4 = 1,
+		EF5 = 1,
+	},
+	minimumDestroyedParts = 3,
+	guaranteedDestroyReach = 90,
+	guaranteedDestroyIntensity = 0.4,
+	guaranteedDestroyInterval = 1.5,
 	windToStuds = 0.7,
 	maxLiftedParts = 110,
 	debrisScanInterval = 0.2,
@@ -120,14 +133,6 @@ local configuration = {
 	tropicalMaxDamageAttempts = 45,
 	formationRate = 2,
 	minimumDamageExcess = 0.2,
-	categoryThresholdScale = {
-		EF0 = 0.55,
-		EF1 = 0.65,
-		EF2 = 0.8,
-		EF3 = 0.9,
-		EF4 = 1,
-		EF5 = 1,
-	},
 	pointMarkerDiameter = 4,
 	pointMarkerThickness = 0.5,
 	pointMarkerLift = 0.3,
@@ -177,6 +182,8 @@ local thresholdScale = 1;
 local managed = false;
 local spawned = {};
 local cloudRun = 0;
+local runDestroyedCount = 0;
+local nextGuaranteedTime = 0;
 
 local waypointPositions = {};
 local waypointMarkers = {};
@@ -715,7 +722,10 @@ end;
 local function prepareDestructionTargets()
 	table.clear(destructionTargets);
 	travelDirection = Vector3.xAxis;
-
+	
+	runDestroyedCount = 0;
+	nextGuaranteedTime = 0;
+	
 	local currentMap = workspace:FindFirstChild('CurrentMap');
 	local village = currentMap and currentMap:FindFirstChildOfClass('Model');
 
@@ -775,28 +785,74 @@ local function prepareDestructionTargets()
 	travelDirection = leftDistance > rightDistance and -Vector3.xAxis or Vector3.xAxis;
 end;
 
+local function destroyGuaranteedPart()
+	if runDestroyedCount >= configuration.minimumDestroyedParts then return; end;
+	if currentIntensity < configuration.guaranteedDestroyIntensity then return; end;
+	if os.clock() < nextGuaranteedTime then return; end;
+
+	local bestModel = nil;
+	local bestEntry = nil;
+	local bestRecord = nil;
+	local bestScore = math.huge;
+
+	for _, structure in destructionTargets do
+		if not structure.model.Parent then continue; end;
+
+		for _, entry in structure.entries do
+			local offset = entry.position - tornadoCenter;
+			local distance = Vector3.new(offset.X, 0, offset.Z).Magnitude;
+
+			if distance > configuration.guaranteedDestroyReach then continue; end;
+
+			local record = DestructionService.GetPartRecord(structure.model.Name, entry.partName);
+
+			if not record or record.AlreadyDestroyed then continue; end;
+
+			local score = distance + configuration.failureThresholdMph[entry.category];
+
+			if score < bestScore then
+				bestModel = structure.model;
+				bestEntry = entry;
+				bestRecord = record;
+				bestScore = score;
+			end;
+		end;
+	end;
+
+	if not bestEntry then return; end;
+
+	local maxHealth = DestructionService.configuration.maxHealthTable[bestEntry.category] or 100;
+	local result = DestructionService.TakeDamage(bestModel, bestEntry.partName, maxHealth * configuration.instantDestroyHealthScale);
+
+	if result == 'Destroyed' and bestRecord.AlreadyDestroyed then
+		runDestroyedCount += 1;
+	end;
+
+	nextGuaranteedTime = os.clock() + configuration.guaranteedDestroyInterval;
+end;
+
 local function damageNearbyStructures()
 	local pendingLimit = DestructionService.configuration.throttle.maxPendingForDamage;
 
-	if DestructionService.GetPendingCount() >= pendingLimit then return end;
+	if DestructionService.GetPendingCount() >= pendingLimit then return; end;
 
 	local outer = currentCoreRadius * configuration.outerRadiusScale;
 	local candidates = {};
 
 	for _, structure in destructionTargets do
-		if not structure.model.Parent then continue end;
+		if not structure.model.Parent then continue; end;
 
 		local offset = structure.position - tornadoCenter;
 
-		if Vector3.new(offset.X, 0, offset.Z).Magnitude - structure.radius > outer then continue end;
+		if Vector3.new(offset.X, 0, offset.Z).Magnitude - structure.radius > outer then continue; end;
 
 		for _, entry in structure.entries do
 			local record = DestructionService.GetPartRecord(structure.model.Name, entry.partName);
 
-			if not record or record.AlreadyDestroyed then continue end;
+			if not record or record.AlreadyDestroyed then continue; end;
 
 			local _, mph = sampleWind(entry.position);
-			local threshold = configuration.failureThresholdMph[entry.category] * entry.resistance * thresholdScale;	
+			local threshold = configuration.failureThresholdMph[entry.category] * entry.resistance * thresholdScale;
 
 			if mph > threshold then
 				table.insert(candidates, {
@@ -839,8 +895,11 @@ local function damageNearbyStructures()
 
 		if result == 'Destroyed' and candidate.record.AlreadyDestroyed then
 			destroyed += 1;
+			runDestroyedCount += 1;
 		end;
 	end;
+
+	destroyGuaranteedPart();
 end;
 
 local function releasePart(part)
