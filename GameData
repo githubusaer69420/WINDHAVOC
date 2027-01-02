@@ -37,6 +37,27 @@ GameData.Packs = {
 		Description = 'The ultimate storm. Spawn Category 5 monsters that leave almost nothing standing in their path!',
 		Image = 85304330282297,
 	},
+	{
+		Id = 'EF3Tornado',
+		Name = 'EF3 Tornado',
+		Price = 1500,
+		Description = 'A powerful, devastating tornado. Spawn EF3 twisters capable of causing severe structural damage!',
+		Image = 11735085165,
+	},
+	{
+		Id = 'EF4Tornado',
+		Name = 'EF4 Tornado',
+		Price = 2500,
+		Description = 'Enter the realm of violent tornadoes. Spawn EF4 twisters capable of devastating entire neighborhoods!',
+		Image = 117989054295622,
+	},
+	{
+		Id = 'EF5Tornado',
+		Name = 'EF5 Tornado',
+		Price = 4000,
+		Description = 'The ultimate tornado experience. Spawn the most extreme tornadoes on the Enhanced Fujita Scale!',
+		Image = 93237545289231,
+	},
 };
 
 GameData.Maps = {
@@ -125,8 +146,7 @@ GameData.Maps = {
 			PowerFacilities = 1,
 		},
 		Description = 'A large port city with twenty homes, three schools and six grocery stores packed into dense neighborhoods.',
-		Image = 0,
-		ComingSoon = true,
+		Image = 92933294074463,
 	},
 	{
 		Id = 'TheMetropolis',
