@@ -1,6 +1,7 @@
 local players = game:GetService('Players');
 local replicatedStorage = game:GetService('ReplicatedStorage');
 local tweenService = game:GetService('TweenService');
+local userInputService = game:GetService('UserInputService');
 
 local DestructionService = require(replicatedStorage:WaitForChild('DestructionService'));
 local TyphoonSimulation = require(replicatedStorage:WaitForChild('TyphoonSimulation'));
@@ -39,6 +40,11 @@ local placeButton = tornadoFrame:WaitForChild('Place');
 local tornadoSpawnButton = tornadoFrame:WaitForChild('Spawn');
 
 local placeLabel = placeButton:FindFirstChildOfClass('TextLabel') or placeButton;
+
+local tornadoPlaceFrame = playFrame:WaitForChild('TornadoPlace');
+local targetPlaceButton = tornadoPlaceFrame:WaitForChild('Place');
+local targetForwardButton = tornadoPlaceFrame:WaitForChild('Forwards');
+local targetBackwardButton = tornadoPlaceFrame:WaitForChild('Backwards');
 
 local spawnLabel = spawnButton:FindFirstChildOfClass('TextLabel');
 
@@ -117,6 +123,13 @@ local configuration = {
 	stormInfoHiddenOffset = UDim2.fromScale(0, 1),
 	stormInfoIdlePhase = 'Idle',
 	stormInfoDefaultColor = Color3.fromRGB(255, 255, 255),
+	placeFrameInDuration = 0.5,
+	placeFrameOutDuration = 0.4,
+	placeFrameHiddenOffset = UDim2.fromScale(0, 1),
+	warningColor = Color3.fromRGB(255, 60, 60),
+	warningInDuration = 0.15,
+	warningHoldDuration = 1.2,
+	warningOutDuration = 0.35,
 };
 
 local categoryOrder = {'TD', 'TS', 'CAT1', 'CAT2', 'CAT3', 'CAT4', 'CAT5'};
@@ -730,8 +743,109 @@ local function selectTornadoCategory(buttonName, instant)
 	task.spawn(typeText, tornadoWindspeedLabel, data.Speed);
 end;
 
+local isMobile = userInputService.TouchEnabled and not userInputService.MouseEnabled;
+local placeFrameShownPosition = tornadoPlaceFrame.Position;
+local placeFrameHiddenPosition = placeFrameShownPosition + configuration.placeFrameHiddenOffset;
+local placeFrameShown = false;
+local placeFrameTween = nil;
+local warningStates = {};
+
+tornadoPlaceFrame.Position = placeFrameHiddenPosition;
+tornadoPlaceFrame.Visible = false;
+
+local function setPlaceFrameShown(shown)
+	shown = shown and isMobile;
+
+	if placeFrameShown == shown then return end;
+
+	placeFrameShown = shown;
+
+	if placeFrameTween then
+		placeFrameTween:Cancel();
+	end;
+
+	if shown then
+		tornadoPlaceFrame.Visible = true;
+	end;
+
+	local tween = tweenService:Create(
+		tornadoPlaceFrame,
+		TweenInfo.new(
+			shown and configuration.placeFrameInDuration or configuration.placeFrameOutDuration,
+			Enum.EasingStyle.Back,
+			shown and Enum.EasingDirection.Out or Enum.EasingDirection.In
+		),
+		{
+			Position = shown and placeFrameShownPosition or placeFrameHiddenPosition,
+		}
+	);
+
+	placeFrameTween = tween;
+
+	tween.Completed:Connect(function(playbackState)
+		if playbackState == Enum.PlaybackState.Completed and not placeFrameShown then
+			tornadoPlaceFrame.Visible = false;
+		end;
+	end);
+
+	tween:Play();
+end;
+
+local function showWarning(button, message)
+	local state = warningStates[button];
+
+	if not state then
+		local label = button:FindFirstChildOfClass('TextLabel') or button;
+
+		state = {
+			Label = label,
+			Text = label.Text,
+			TextScaled = label.TextScaled,
+			Color = button.BackgroundColor3,
+			Run = 0,
+			Tween = nil,
+		};
+		warningStates[button] = state;
+	end;
+
+	state.Run += 1;
+
+	local run = state.Run;
+
+	if state.Tween then
+		state.Tween:Cancel();
+	end;
+
+	state.Label.TextScaled = true;
+	state.Label.Text = message;
+	state.Tween = tweenService:Create(
+		button,
+		TweenInfo.new(configuration.warningInDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			BackgroundColor3 = configuration.warningColor,
+		}
+	);
+	state.Tween:Play();
+
+	task.delay(configuration.warningInDuration + configuration.warningHoldDuration, function()
+		if state.Run ~= run then return end;
+
+		state.Label.Text = state.Text;
+		state.Label.TextScaled = state.TextScaled;
+		state.Tween = tweenService:Create(
+			button,
+			TweenInfo.new(configuration.warningOutDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				BackgroundColor3 = state.Color,
+			}
+		);
+		state.Tween:Play();
+	end);
+end;
+
 local function resetTornadoControls()
 	placingTornado = false;
+	setPlaceFrameShown(false);
 	placeLabel.Text = placeDefaultText;
 	placeButton.Visible = true;
 	tornadoSpawnButton.Visible = false;
@@ -864,6 +978,20 @@ local function addButtonEffects(button)
 
 	button.MouseButton1Up:Connect(function()
 		tween(hovering and configuration.spawnHoverScale or 1, configuration.spawnHoverDuration, Enum.EasingStyle.Back);
+	end);
+end;
+
+local function bindTargetButton(button, action)
+	addButtonEffects(button);
+
+	button.Activated:Connect(function()
+		if not placingTornado then return end;
+
+		local success, message = action();
+
+		if not success and message then
+			showWarning(button, message);
+		end;
 	end);
 end;
 
@@ -1036,7 +1164,7 @@ spawnButton.Activated:Connect(function()
 	end;
 
 	player:SetAttribute('TyphoonActive', true);
-	
+
 	TropicalTornadoes.Begin();
 
 	flashSpawned();
@@ -1098,6 +1226,18 @@ end);
 addButtonEffects(placeButton);
 addButtonEffects(tornadoSpawnButton);
 
+bindTargetButton(targetPlaceButton, function()
+	return TornadoSimulation.PlacePoint();
+end);
+
+bindTargetButton(targetForwardButton, function()
+	return TornadoSimulation.MovePoint(1);
+end);
+
+bindTargetButton(targetBackwardButton, function()
+	return TornadoSimulation.MovePoint(-1);
+end);
+
 placeButton.Activated:Connect(function()
 	if placingTornado then
 		cancelTornadoPlacement();
@@ -1110,6 +1250,7 @@ placeButton.Activated:Connect(function()
 	placingTornado = true;
 	placeLabel.Text = configuration.cancelTargetText;
 	tornadoSpawnButton.Visible = true;
+	setPlaceFrameShown(true);
 end);
 
 tornadoSpawnButton.Activated:Connect(function()
@@ -1117,6 +1258,7 @@ tornadoSpawnButton.Activated:Connect(function()
 	if not TornadoSimulation.Spawn(selectedTornadoName) then return end;
 
 	placingTornado = false;
+	setPlaceFrameShown(false);
 	placeButton.Visible = false;
 	tornadoSpawnButton.Visible = false;
 
