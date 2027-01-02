@@ -136,6 +136,7 @@ local configuration = {
 	pointPlacedTransparency = 0.1,
 	pointDepthStep = 2,
 	maxWaypoints = 20,
+	maxPointDepthSteps = 20,
 	pointPlaceKey = Enum.KeyCode.One,
 	pointRemoveKey = Enum.KeyCode.Two,
 	pointForwardKey = Enum.KeyCode.Three,
@@ -519,7 +520,7 @@ local function prepareClouds()
 
 		return;
 	end;
-	
+
 	clouds = terrain:FindFirstChildOfClass('Clouds');
 
 	if clouds then
@@ -830,7 +831,7 @@ local function damageNearbyStructures()
 		else
 			local range = math.max(configuration.instantDestroyMph - candidate.threshold, 1);
 			local excess = math.clamp((candidate.mph - candidate.threshold) / range, configuration.minimumDamageExcess, 1);
-			
+
 			damage = maxHealth * excess ^ configuration.damageCurve * configuration.damageRate * configuration.damageInterval;
 		end;
 
@@ -961,7 +962,7 @@ local function runTornado()
 	if not tropical and not managed then
 		DebrisService.SetWindProvider(getDebrisVelocity);
 	end;
-	
+
 	local keys = configuration.lifecycle;
 	local duration = keys[#keys].time;
 	local seed = math.random(1, 10000) + 0.5;
@@ -977,7 +978,7 @@ local function runTornado()
 	local lastCenter = selectedSpawnPoint;
 	local pathOrigin = selectedSpawnPoint;
 	local borderOverlapParams, borderCastParams, nonQueryableBorderParts = getBorderQueries();
-	
+
 	local pointMode = activeWaypoints ~= nil and #activeWaypoints > 0;
 	local route = {selectedSpawnPoint};
 	local routeLengths = {0};
@@ -1112,7 +1113,7 @@ local function runTornado()
 					+ wobble;
 			end;
 		end;
-		
+
 		if pointMode and not gaveUp then
 			if travelled - progressMark >= 1 then
 				progressMark = travelled;
@@ -1127,7 +1128,7 @@ local function runTornado()
 				end;
 			end;
 		end;
-		
+
 		tornadoCenter = proposedCenter;
 
 		local movement = tornadoCenter - lastCenter;
@@ -1297,31 +1298,61 @@ local function updateGhostMarker()
 	ghostMarker.CFrame = CFrame.new(getPointPosition() + Vector3.new(0, configuration.pointMarkerLift, 0)) * CFrame.Angles(0, 0, math.pi / 2);
 end;
 
+function TornadoSimulation.PlacePoint()
+	if not selectingSpawn then return false end;
+
+	if #waypointPositions >= configuration.maxWaypoints then
+		return false, 'Only ' .. configuration.maxWaypoints .. ' targets allowed!';
+	end;
+
+	local position = getPointPosition();
+
+	table.insert(waypointPositions, position);
+	table.insert(waypointMarkers, createPointMarker(position, configuration.pointPlacedTransparency));
+
+	return true;
+end;
+
+function TornadoSimulation.RemovePoint()
+	local marker = table.remove(waypointMarkers);
+
+	if not marker then return false end;
+
+	marker:Destroy();
+	table.remove(waypointPositions);
+
+	return true;
+end;
+
+function TornadoSimulation.MovePoint(direction)
+	if not selectingSpawn then return false end;
+
+	local limit = configuration.maxPointDepthSteps * configuration.pointDepthStep;
+	local offset = pointDepthOffset + direction * configuration.pointDepthStep;
+
+	if math.abs(offset) > limit then
+		return false, direction > 0 and 'Cannot move any further forward!' or 'Cannot move any further back!';
+	end;
+
+	pointDepthOffset = offset;
+	updateGhostMarker();
+
+	return true;
+end;
+
 local function onPlacementInput(input, processed)
 	if processed or not selectingSpawn then return end;
 
 	local key = input.KeyCode;
 
 	if key == configuration.pointPlaceKey then
-		if #waypointPositions >= configuration.maxWaypoints then return end;
-
-		local position = getPointPosition();
-
-		table.insert(waypointPositions, position);
-		table.insert(waypointMarkers, createPointMarker(position, configuration.pointPlacedTransparency));
+		TornadoSimulation.PlacePoint();
 	elseif key == configuration.pointRemoveKey then
-		local marker = table.remove(waypointMarkers);
-
-		if marker then
-			marker:Destroy();
-			table.remove(waypointPositions);
-		end;
+		TornadoSimulation.RemovePoint();
 	elseif key == configuration.pointForwardKey then
-		pointDepthOffset += configuration.pointDepthStep;
-		updateGhostMarker();
+		TornadoSimulation.MovePoint(1);
 	elseif key == configuration.pointBackwardKey then
-		pointDepthOffset -= configuration.pointDepthStep;
-		updateGhostMarker();
+		TornadoSimulation.MovePoint(-1);
 	end;
 end;
 
